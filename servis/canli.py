@@ -239,7 +239,6 @@ def _gonder_tek(token, olay, icerik, oncelik, hemen=False):
 
 
 def _hepsine(olay, icerik, oncelik=0, hemen=False):
-    if not apns.HAZIR: return False   # APNs anahtarı yok: Canlı Etkinlik kapalı
     tokenlar = list((_v["baslat"] if olay == "start" else _v["etkinlik"]).keys())
     for t in tokenlar:
         _gonder_tek(t, olay, icerik, oncelik, hemen)
@@ -303,8 +302,12 @@ def adim(durum_ad, ajan_adlari):
             _s["is_var"] = aktif
             _s["calisiyor"] = True
             ic = _icerik()
-            if _v["etkinlik"]:   # telefonda zaten açık bir etkinlik var (ör. servis yeniden başladı): onu güncelle
-                _hepsine("update", ic, 10); _s["start_yollandi"] = True
+            if _v["etkinlik"]:   # servis yeniden başladı: eski etkinliği kapat, tazesini aç (sıfırla)
+                _log("servis açıldı: canlı etkinlik sıfırlanıyor")
+                _hepsine("end", _icerik(), 10, hemen=True)
+                with _kilit:
+                    _v["etkinlik"] = {}; _kaydet()
+                _s["start_yollandi"] = _baslat(ic)
             else:
                 _s["start_yollandi"] = _baslat(ic)
                 if not _s["start_yollandi"]: _log("başlatma token'ı yok (uygulama bir kez açılmalı / iOS 17.2+ gerekli)")
