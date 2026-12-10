@@ -1080,6 +1080,9 @@ class Konusucu:
             try:
                 parcalar = []
                 self.dur.clear()
+                # sus() tam şu arada geldiyse (durdur düğmesi) dur bayrağı silinmiş olur: eski cümle boşuna üretilmesin
+                if nesil != self.nesil:
+                    self._say(-1); continue
                 if hedef == "siri":
                     # Siri turu: cevabı iPhone'da Siri okur; Mac'te ve uygulamada ses yok
                     self._say(-1); continue
@@ -1417,6 +1420,7 @@ class Beyin:
     def sesi_kes(self):
         """Mesajın ses düğmesinden 'durdur': bu turun sesi kesilir, kalan cümleleri de seslendirilmez (iş sürer)."""
         self.ses_kapali_tur = self.tur
+        print(f"ses durduruldu (tur {self.tur}): üretim ve kuyruk kesildi, iş sürüyor", flush=True)
         self.k.sus()
         if self.kilit.locked() and not self.ses_bekliyor: self._durum("dusunuyor")
 

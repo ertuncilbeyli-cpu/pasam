@@ -1015,7 +1015,14 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
   // sesi hazırlanıyor/bekleniyor (henüz çalmıyor): düğme durdur + küçük yükleniyor halkası
   const bekleyenId = okunanId && !sesCaliyor ? okunanId
     : (() => {
-      if (sessiz || sesKapali || !uretilenMetin) return null;
+      if (sesKapali) return null;
+      // telefonda ses yok ama servis konuşuyor (ör. ses Mac'te çalıyor): son cevabın düğmesi durdur olsun,
+      // basınca servis üretimi ve Mac'te çalan sesi keser (Mac uygulamasındaki okuyor() ile aynı)
+      if (!uretilenMetin) {
+        if (durum !== 'konusuyor' || canliId) return null;
+        return [...mesajlar].reverse().find((x) => x.tur === 'o')?.id ?? null;
+      }
+      if (sessiz) return null;
       const id = metindenId(uretilenMetin);
       return id && id !== canliId ? id : null;
     })();
