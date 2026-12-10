@@ -330,6 +330,31 @@ function simdiYazi(olaylar: AjanOlay[]) {
   return o.metin;
 }
 
+// WhatsApp tarzı "yazıyor" balonu: üç nokta sırayla zıplar
+function YaziyorBalonu() {
+  const n = useRef([0, 1, 2].map(() => new Animated.Value(0))).current;
+  useEffect(() => {
+    const a = Animated.loop(Animated.stagger(160, n.map((v) => Animated.sequence([
+      Animated.timing(v, { toValue: 1, duration: 280, useNativeDriver: true }),
+      Animated.timing(v, { toValue: 0, duration: 280, useNativeDriver: true }),
+      Animated.delay(480),
+    ]))));
+    a.start();
+    return () => a.stop();
+  }, [n]);
+  return (
+    <View style={{ alignItems: 'flex-start' }} accessibilityLabel="Paşam yazıyor">
+      <View style={[s.oBalon, { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 14, paddingVertical: 14, borderRadius: 16 }]}>
+        {n.map((v, i) => (
+          <Animated.View key={i} style={{ width: 7, height: 7, borderRadius: 3.5, backgroundColor: '#bbb',
+            opacity: v.interpolate({ inputRange: [0, 1], outputRange: [0.45, 1] }),
+            transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [0, -4] }) }] }} />
+        ))}
+      </View>
+    </View>
+  );
+}
+
 function AjanSeridi({ adlar, ac }: { adlar: string[]; ac: () => void }) {
   const p = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -410,6 +435,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
   const [sesCaliyor, setSesCaliyor] = useState(false);
   // servis: Paşam gerçekten iş yapıyor mu (ses beklemesi hariç); alttaki durdur düğmesi yalnız bunda görünür
   const [islem, setIslem] = useState(false);
+  const [yaziyor, setYaziyor] = useState(false);   // 'yazıyor' balonu: tur başladı, ilk cevap metni henüz gelmedi
   // sesi şu an Mac'te üretilen / telefonda çalan cümle (servis 'ses_uretim' + çalan parçanın metinleri):
   // mesaj düğmesi yalnız gerçekten o mesajın sesi üretiliyor/çalıyorsa durdur olur
   const [uretilenMetin, setUretilenMetin] = useState<string | null>(null);
@@ -568,7 +594,11 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
   const isle = useCallback((o: any) => {
     const c = cevap.current;
     switch (o.tip) {
-      case 'durum': setDurum(o.durum); break;
+      case 'durum':
+        setDurum(o.durum);
+        if (o.durum === 'dusunuyor' && !c.son) setYaziyor(true);
+        else if (o.durum === 'bekliyor' || o.durum === 'kopuk') setYaziyor(false);
+        break;
       case 'kota': setKota({ haftalik: o.haftalik, sifirlanma: o.sifirlanma }); break;
       case 'sessiz': setSessiz(!!o.acik); break;
       case 'kullanici':
@@ -585,6 +615,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
             : [...m, { id: gid ?? yeniId(), tur: 'ben', metin: o.metin ?? '', zaman: Date.now() }]));
           if (gid) setGiden((l) => (l.some((x) => x.gid === gid) ? l.filter((x) => x.gid !== gid) : l));
         }
+        setYaziyor(true);
         cevap.current = yeniTutucu(); break;
       case 'alindi': {
         // servis mesajı aldı (ack)
@@ -596,6 +627,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
             ? { ...y, durum: 'hata', neden: o.sonuc === 'dolu' ? 'sıra dolu' : 'Paşam şu an alamadı' } : y)));
         } else if (o.sonuc === 'basladi') {
           // tur hemen başladı: balon sohbete geçer ('kullanici' gelince yinelenmez)
+          setYaziyor(true);
           setMesajlar((m) => (m.some((y) => y.id === gid) ? m : [...m, { id: gid, tur: 'ben', metin: x.metin, zaman: x.olusma }]));
           setGiden((l) => l.filter((y) => y.gid !== gid));
         } else if (x.tip === 'ses_kaydi') {
@@ -608,6 +640,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
       }
       case 'cevap': {
         const tam: string = o.metin ?? '';
+        if (tam.trim()) setYaziyor(false);
         c.son = tam;
         // metin sesle senkron beklemez: gelir gelmez gösterilir (Daktilo harf harf yazar)
         c.goster = tam.length;
@@ -620,7 +653,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         c.id = null; c.ofset = c.goster = c.son.length; break;
       case 'bitti':
         // tur tamam: "ses üretiliyor" göstergesi (turuncu durdur + halka) takılı kalmasın
-        setUretilenMetin(null);
+        setUretilenMetin(null); setYaziyor(false);
         if (c.goster < c.son.length) bekleyenler.current.push(c);
         cevap.current = yeniTutucu(); break;
       case 'seviye': seviye.current = Number(o.deger) || 0; break;
@@ -645,7 +678,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         c.id = null; c.ofset = c.goster = c.son.length; break;
       case 'ortam_yorum': setMesajlar((m) => [...m, { id: yeniId(), tur: 'o', metin: o.metin ?? '', zaman: Date.now() }]); break;
       case 'ozet': setMesajlar((m) => [...m, { id: yeniId(), tur: 'o', metin: `${o.baslik}: ${o.metin}`, zaman: Date.now() }]); break;
-      case 'hata': setMesajlar((m) => [...m, { id: yeniId(), tur: 'hata', metin: o.metin ?? '' }]); break;
+      case 'hata': setYaziyor(false); setMesajlar((m) => [...m, { id: yeniId(), tur: 'hata', metin: o.metin ?? '' }]); break;
       case 'gecmis':
         setMesajlar((o.mesajlar ?? []).map((x: any) => ({ id: yeniId(), tur: x.tur, metin: x.metin, medya: x.medya, baglanti: x.baglanti,
           zaman: x.zaman ? x.zaman * 1000 : undefined })));
@@ -717,7 +750,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
       w.onclose = (e) => {
         if (kapandi) return;
         gidenSifirla();
-        setDurum('kopuk'); setOkunanId(null); setIslem(false); setUretilenMetin(null);
+        setDurum('kopuk'); setYaziyor(false); setOkunanId(null); setIslem(false); setUretilenMetin(null);
         if (e.code === 4401) { Alert.alert('Jeton hatalı', 'Bağlantı kodunu yeniden gir.'); cikis(); return; }
         zamanlayici = setTimeout(baglan, 3000);
       };
@@ -1373,7 +1406,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         <MedyaArsivi liste={medyalar} ws={adres} ac={setAcikMedya} sil={(id) => gonder({ tip: 'medya_sil', id })} />
       ) : (
         <View style={{ flex: 1 }} onLayout={(e) => setAlanBoy(e.nativeEvent.layout.height)}>
-          {mesajlar.length === 0 && !sira.length && !giden.length ? (
+          {mesajlar.length === 0 && !sira.length && !giden.length && !yaziyor ? (
             <Text style={[s.bos, { marginTop: klavye ? 40 : 170 }]}>Ne var patron? Yaz ya da mikrofona bas.</Text>
           ) : (
             // ters liste: sohbet açılınca doğrudan en son mesaj görünür (yukarıdan aşağı kaydırma yok)
@@ -1386,8 +1419,9 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
               extraData={`${okunanId}|${canliId}|${bekleyenId}`}
               contentContainerStyle={{ padding: 12, gap: 8 }}
               // ters listede başlık en altta: sırada bekleyen mesajlar son mesajın altında soluk balon olarak
-              ListHeaderComponent={sira.length || giden.length ? (
+              ListHeaderComponent={sira.length || giden.length || yaziyor ? (
                 <View style={{ gap: 8, marginTop: 8 }}>
+                  {yaziyor && <YaziyorBalonu />}
                   {sira.map((x) => (
                     <View key={x.id}>
                       <View style={[s.siraSatir, { paddingLeft: 48 }]}>
