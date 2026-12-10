@@ -27,6 +27,8 @@ private struct Sure: View {
   var body: some View {
     if d.bittiMi {
       Text(sureYazisi(d.sure))
+    } else if d.durum == "bosta" && d.ajanSayi == 0 {
+      EmptyView()   // kalıcı modda boşta: sayaç yok
     } else {
       Text(timerInterval: d.baslaTarihi...Date.distantFuture, countsDown: false)
     }
@@ -128,6 +130,8 @@ struct PasamCanliEtkinlik: Widget {
       } compactTrailing: {
         if d.ajanSayi > 0 && !d.bittiMi {
           Text("\(d.ajanSayi)").font(.caption.bold()).foregroundStyle(.purple)
+        } else if d.durum == "bosta" {
+          Text("%\(d.cpu)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
         } else {
           Sure(d: d).font(.caption2.monospacedDigit()).frame(maxWidth: 40)
         }

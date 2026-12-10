@@ -20,8 +20,13 @@ PASAM_EFOR=""
 # Paşam'ın kod ve verilerinin kurulacağı yer (değiştirmen gerekmez)
 PASAM_EV="$HOME/Library/Application Support/Pasam"
 
-# Projelerin hangi klasörde? Proje haritası buradan otomatik çıkarılır.
+# Projelerin hangi klasörde? (Windows'ta $HOME = kullanıcı klasörün, ör. C:\Users\<ad>\Projects)
 PROJELER_KLASORU="$HOME/Projects"
+
+# Proje haritası: Paşam projelerini tarayıp her biri için tek satırlık özet çıkarsın mı? (evet | hayir | boş = kurulum sorar)
+# Yalnız README / CLAUDE.md / package.json okunur; .env, .secrets, anahtar dosyaları ASLA okunmaz. Harita bu bilgisayarda kalır.
+# Sonradan Paşam'a "projeleri tara" ya da "taramayı kapat" demen yeter.
+PROJE_TARAMA=""
 
 # Paşam bilgisayarda komut çalıştırıp dosya yazabilsin mi? (evet | hayir)
 # "hayir" derseniz yalnız okur. Tehlikeli komutlar (sudo, toplu silme vb.) her durumda kapalıdır.

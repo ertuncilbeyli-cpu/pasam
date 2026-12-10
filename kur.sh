@@ -290,12 +290,39 @@ adim_servis() {
   (( KURU )) || tamam "servis yerleşti: $PASAM_EV/servis"
 }
 
-adim_harita() {
-  baslik "Proje haritası"
-  soyle "Projeler klasörünü tarayıp kısa bir proje haritası çıkarıyorum. Böylece projelerini tanırım."
-  if [[ ! -d "$PROJELER_KLASORU" ]]; then uyari "$PROJELER_KLASORU yok; harita boş kalacak (sonra otomatik yenilenir)."; return; fi
-  yap "$PY" "$PASAM_EV/servis/harita.py"
-  (( KURU )) || tamam "harita hazır (haftada bir kendiliğinden yenilenir)"
+adim_harita() {  # yalnız AÇIK ONAYLA: projeleri tarayıp her biri için tek satırlık yerel harita
+  baslik "Proje haritası (isteğe bağlı)"
+  local harita="$PASAM_EV/servis/harita.py" klasor="$PROJELER_KLASORU" c=""
+  bilgi "Projelerini tanımam için proje klasöründeki her alt klasörden kısa bir özet çıkarabilirim."
+  bilgi "Yalnız README, CLAUDE.md ve package.json okunur. .env, .secrets ve anahtar/sertifika dosyaları ASLA okunmaz."
+  bilgi "Harita yalnız bu Mac'te durur, hiçbir yere yüklenmez. Özet satırlarını kendi Claude hesabınla ucuz model (Haiku) yazar;"
+  bilgi "istersen servis/ayar.json'a \"harita_modeli\": \"yerel\" yazarak model hiç çağrılmaz."
+  soyle "Projelerini tarayıp her biri hakkında kısa bilgi edineyim mi? Yalnız README gibi tanıtım dosyalarına bakarım, şifre ve anahtar dosyalarını asla açmam. Harita bu bilgisayarda kalır."
+  case "${PROJE_TARAMA:-}" in
+    evet) c=e; bilgi "pasam.config: PROJE_TARAMA=evet" ;;
+    hayir) c=h; bilgi "pasam.config: PROJE_TARAMA=hayir" ;;
+    *) if (( EVET )) && (( ! KURU )); then c=h; bilgi "--evet: açık onay olmadan taranmaz (PROJE_TARAMA=evet ile açılır)."
+       elif (( KURU )); then c=k
+       elif sor "Projelerini tarayıp her biri hakkında kısa bilgi edineyim mi?" h; then c=e; else c=h; fi ;;
+  esac
+  if [[ "$c" == k ]]; then
+    print -r -- "   [kuru] soru sorulacak: \"Projelerini tarayıp her biri hakkında kısa bilgi edineyim mi?\" (varsayılan: Hayır)"
+    print -r -- "   [kuru] evet → klasör sorulur (varsayılan $klasor), harita.py --izin-ver --klasor <klasör>"
+    print -r -- "   [kuru] hayır → hiçbir şey taranmaz (harita.py --izni-kaldir); sonra Paşam'a \"projeleri tara\" demen yeter"
+    return
+  fi
+  if [[ "$c" != e ]]; then
+    yap "$PY" "$harita" --izni-kaldir >/dev/null
+    tamam "taranmadı. İstediğinde Paşam'a \"projeleri tara\" de (ya da: \"$PY\" \"$harita\" --izin-ver)."
+    return
+  fi
+  if (( ! EVET )) && [[ -z "${PROJE_TARAMA:-}" ]]; then
+    local cevap; read "cevap?   Projelerin hangi klasörde? [$klasor] "
+    [[ -n "$cevap" ]] && klasor="${~cevap}"
+  fi
+  if [[ ! -d "$klasor" ]]; then uyari "$klasor bulunamadı; izin kaydedildi, klasör oluşunca \"projeleri tara\" de."; fi
+  yap "$PY" "$harita" --izin-ver --klasor "$klasor" >/dev/null || uyari "harita çıkarılamadı (sonra \"projeleri tara\" de)."
+  (( KURU )) || tamam "harita hazır: $PASAM_EV/servis/projeler.md (haftada bir kendiliğinden yenilenir; \"projeleri tara\" ile hemen)"
 }
 
 adim_uygulama() {

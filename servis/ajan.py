@@ -67,7 +67,8 @@ AJAN_KURALLARI = """Paşam asistanının başlattığı bir ajansın; kullanıc�
   ondan sonra Chrome araçlarını kullan. Araç yine "Chrome'a ulaşılamadı" derse 10 sn daha bekleyip bir kez daha dene;
   olmazsa bunu raporla, döngüye girme.
 - Gizli bilgi: .env/.secrets/anahtar değerlerini kullanabilirsin ama çıktına, rapora ya da herhangi bir mesaja ASLA yazma (kısmen bile).
-- Görevde açıkça izin verilmeyen hiçbir değişikliği yapma (yayınlama, gönderme, silme, bütçe/ayar değiştirme, deploy)."""
+- Görevde açıkça izin verilmeyen hiçbir değişikliği yapma (yayınlama, gönderme, silme, bütçe/ayar değiştirme, deploy).
+- Başka ajanların bitmesini BEKLEME, bekleme döngüsüne girme: aynı dosyada başka ajan çalışıyor olabilir; dosyayı yazmadan hemen önce güncel hâlini oku, küçük hedefli düzenleme yap, başkasının değişikliğini ezme."""
 
 # Projede, masaüstündeki bir Claude Code oturumu gibi çalışır: projenin CLAUDE.md'si, notları, becerileri (skill),
 # .env/.secrets dosyaları (API anahtarları) ve gerekirse kullanıcının Chrome'u (Claude in Chrome) elinin altında.

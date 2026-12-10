@@ -200,8 +200,31 @@ function Adim-ses_varliklari {
 }
 
 function Adim-harita {
-  Baslik "Proje haritası ($PROJELER)"
-  Yap "servis\harita.py" { & $PY (Join-Path $EV "servis\harita.py") | Out-Null; Tamam "harita çıkarıldı" }
+  # Yalnız AÇIK ONAYLA: projeleri tarayıp her biri için tek satırlık yerel harita
+  Baslik "Proje haritası (isteğe bağlı)"
+  $harita = Join-Path $EV "servis\harita.py"
+  Bilgi "Projelerini tanımam için proje klasöründeki her alt klasörden kısa bir özet çıkarabilirim."
+  Bilgi "Yalnız README, CLAUDE.md ve package.json okunur. .env, .secrets ve anahtar/sertifika dosyaları ASLA okunmaz."
+  Bilgi "Harita yalnız bu bilgisayarda durur, hiçbir yere yüklenmez. Özet satırlarını kendi Claude hesabınla ucuz model (Haiku) yazar."
+  Soyle "Projelerini tarayıp her biri hakkında kısa bilgi edineyim mi? Şifre ve anahtar dosyalarını asla açmam. Harita bu bilgisayarda kalır."
+  $tercih = Ayar "PROJE_TARAMA" ""
+  if ($KuruCalistir) {
+    Write-Host "   [kuru] soru: Projelerini tarayıp her biri hakkında kısa bilgi edineyim mi? (varsayılan: Hayır)"
+    Write-Host "   [kuru] evet → klasör sorulur (varsayılan $PROJELER), harita.py --izin-ver --klasor <klasör>; hayır → taranmaz"
+    return
+  }
+  if ($tercih -eq "evet") { $onay = $true } elseif ($tercih -eq "hayir" -or $Evet) { $onay = $false }
+  else { $onay = Sor "Projelerini tarayıp her biri hakkında kısa bilgi edineyim mi?" "h" }
+  if (-not $onay) {
+    & $PY $harita --izni-kaldir | Out-Null
+    Tamam "taranmadı. İstediğinde Paşam'a ""projeleri tara"" de."
+    return
+  }
+  $klasor = $PROJELER
+  if (-not $tercih) { $c = Read-Host "   Projelerin hangi klasörde? [$PROJELER]"; if ($c) { $klasor = $c.Trim().Trim('"') } }
+  if (-not (Test-Path $klasor)) { Uyari "$klasor bulunamadı; izin kaydedildi, klasör oluşunca ""projeleri tara"" de." }
+  & $PY $harita --izin-ver --klasor $klasor | Out-Null
+  Tamam "harita: $(Join-Path $EV 'servis\projeler.md') (haftada bir kendiliğinden yenilenir)"
 }
 
 function Adim-arayuz {

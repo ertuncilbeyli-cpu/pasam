@@ -14,7 +14,7 @@ import Kafa from './Kafa';
 import { Ikon, IKON_TURUNCU } from './Ikon';
 import { bildirimDokunusu, pushTokenAl, rozetiSil } from './Bildirim';
 import { NotDefteri, type NotBaslik } from './Notlar';
-import { Goruntuleyici, MedyaArsivi, MedyaBalon, medyaAdresi, type MedyaOge } from './Medya';
+import { Goruntuleyici, MedyaArsivi, MedyaBalon, medyaAdresi, videoDurumu, type MedyaOge } from './Medya';
 import { MacEkrani, MacEkraniSimge, type EkranDinleyici } from './MacEkrani';
 import { CanliAyar } from './CanliEtkinlik';
 import { canliGuncelle } from './CanliBildirim';
@@ -264,7 +264,7 @@ function sureYazi(bas?: number, bit?: number | null) {
 function simdiYazi(olaylar: AjanOlay[]) {
   const o = olaylar[olaylar.length - 1];
   if (!o) return 'Başlıyor…';
-  if (o.tur === 'arac') return `🔧 ${o.metin}`;
+  if (o.tur === 'arac') return o.metin;
   if (o.tur === 'o') return 'Yazıyor…';
   if (o.tur === 'sonuc') return 'Sonuca bakıyor…';
   if (o.tur === 'ben') return 'Görevi okuyor…';
@@ -354,7 +354,12 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
   const dokunma = useRef<DokunmaSesi | null>(null);
   if (!dokunma.current) dokunma.current = new DokunmaSesi(setDokunmaCaliyor);
   useEffect(() => { dokunma.current?.hazirla(); return () => dokunma.current?.sustur(); }, []);
-  const [okunanId, setOkunanId] = useState<string | null>(null);   // 'sesli oku' ile okunan mesaj
+  const [okunanId, setOkunanIdD] = useState<string | null>(null);   // 'sesli oku' ile okunan mesaj
+  const okunanRef = useRef<string | null>(null);
+  const setOkunanId = useCallback((v: string | null | ((x: string | null) => string | null)) => {
+    okunanRef.current = typeof v === 'function' ? v(okunanRef.current) : v;
+    setOkunanIdD(okunanRef.current);
+  }, []);
   const [notBasliklar, setNotBasliklar] = useState<NotBaslik[] | null>(null);
   const bildirimOku = useRef<{ metin: string; zaman: number } | null>(null);   // dokunulan bildirimin metni: bağlanınca okunur
   // ajanlar ekranı: liste + seçili ajanın canlı akışı
@@ -373,6 +378,8 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
     return () => { clearInterval(z); seviye.current = 0; };
   }, [sesCaliyor]);
   const ws = useRef<WebSocket | null>(null);
+  // Yarı ölü bağlantıyı (onclose hiç gelmeyen) beklemeden hemen yenisini kur: Mac Ekranı sessizlik bekçisi kullanır
+  const yenidenBaglan = useRef<() => void>(() => {});
   const liste = useRef<FlatList<Mesaj>>(null);
   // cevap tutucusu: son = gelen tam metin, goster = ekranda açılan uzunluk (senkronda ses çaldıkça ilerler)
   type Tutucu = { id: string | null; ofset: number; son: string; goster: number; olusma: number };
@@ -429,6 +436,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
       bekleyenler.current = bekleyenler.current.filter((h) => h.goster < h.son.length);
     };
     ses.susturuldu = () => hepsiniAc();
+    videoDurumu.basladi = () => { ses.sustur(); dokunma.current?.sustur(); };
     // güvenlik ağı: ses gelmezse/çalmazsa yazı takılı kalmasın
     const z = setInterval(() => {
       if (ses.aktifMi) return;
@@ -480,7 +488,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
       case 'medya':
         c.goster = c.son.length; yaziAc(c);
         if (o.oge) {
-          setMesajlar((m) => [...m, { id: yeniId(), tur: 'medya', metin: `📎 ${o.oge.ad}`, medya: o.oge, zaman: Date.now() }]);
+          setMesajlar((m) => [...m, { id: yeniId(), tur: 'medya', metin: o.oge.ad, medya: o.oge, zaman: Date.now() }]);
           setMedyalar((l) => (l ? [o.oge, ...l.filter((x) => x.id !== o.oge.id)] : l));
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         }
@@ -494,7 +502,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         }
         c.id = null; c.ofset = c.goster = c.son.length; break;
       case 'ortam_yorum': setMesajlar((m) => [...m, { id: yeniId(), tur: 'o', metin: o.metin ?? '', zaman: Date.now() }]); break;
-      case 'ozet': setMesajlar((m) => [...m, { id: yeniId(), tur: 'o', metin: `📋 ${o.baslik}: ${o.metin}`, zaman: Date.now() }]); break;
+      case 'ozet': setMesajlar((m) => [...m, { id: yeniId(), tur: 'o', metin: `${o.baslik}: ${o.metin}`, zaman: Date.now() }]); break;
       case 'hata': setMesajlar((m) => [...m, { id: yeniId(), tur: 'hata', metin: o.metin ?? '' }]); break;
       case 'gecmis':
         setMesajlar((o.mesajlar ?? []).map((x: any) => ({ id: yeniId(), tur: x.tur, metin: x.metin, medya: x.medya, baglanti: x.baglanti,
@@ -512,12 +520,18 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         break;
       }
       case 'sira': setSira(Array.isArray(o.liste) ? o.liste : []); break;
-      case 'ses': if (o.veri) ses.ekle(o.veri, o.bicim, o.metinler, o.sure); break;
-      case 'konus': if (o.metin) ses.konus(o.metin); break;
+      case 'ses':
+        if (videoDurumu.engelli() && !okunanRef.current) { ses.bittiBildir(); break; }   // video izlenirken otomatik ses yok
+        if (o.veri) ses.ekle(o.veri, o.bicim, o.metinler, o.sure);
+        break;
+      case 'konus':
+        if (videoDurumu.engelli() && !okunanRef.current) { ses.bittiBildir(); break; }
+        if (o.metin) ses.konus(o.metin);
+        break;
       case 'okuma_bitti': setOkunanId((x) => (x === o.id ? null : x)); break;
       case 'notlar': setNotBasliklar(Array.isArray(o.basliklar) ? o.basliklar : []); break;
       case 'ajan_listesi': setAjanListesi(o.liste ?? []); setArsivdekiler(o.arsivdekiler ?? []); break;
-      case 'ekran_kare': case 'ekran_bilgi': case 'ekran_odak': case 'ekran_durum': case 'ekran_hata':
+      case 'ekran_kare': case 'ekran_bilgi': case 'ekran_odak': case 'ekran_durum': case 'ekran_hata': case 'ekran_nabiz': case 'ekran_alindi':
         ekranDinleyici.current?.(o); break;
       case 'ajan_olaylari':
         if (o.id !== acikAjanRef.current) break;
@@ -551,6 +565,13 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         zamanlayici = setTimeout(baglan, 3000);
       };
       w.onerror = () => {};
+    };
+    yenidenBaglan.current = () => {
+      if (kapandi) return;
+      const eski = ws.current;
+      if (eski) { eski.onclose = null; eski.onmessage = null; try { eski.close(); } catch {} }
+      clearTimeout(zamanlayici);
+      baglan();
     };
     baglan();
     return () => { kapandi = true; clearTimeout(zamanlayici); ws.current?.close(); };
@@ -732,6 +753,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
     if (Date.now() - b.zaman > 90000) { bildirimOku.current = null; return; }
     if (ws.current?.readyState !== WebSocket.OPEN || !['bekliyor', 'konusuyor'].includes(durum)) return;
     bildirimOku.current = null;
+    if (videoDurumu.engelli()) return;   // video izlenirken bildirim otomatik okunmaz (birikmez de)
     const bas = b.metin.slice(0, 60);
     const m = [...mesajlar].reverse().find((x) => (x.tur === 'o' || x.tur === 'medya' || x.tur === 'baglanti') && x.metin
       && (x.metin.startsWith(bas) || b.metin.startsWith(x.metin.slice(0, 60))));
@@ -776,6 +798,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
   const sesliOku = (item: Mesaj) => {
     Haptics.selectionAsync().catch(() => {});
     ses.sustur();
+    videoDurumu.duraklat();   // bilerek basıldı: izlenen video duraklar, mesaj okunur
     if (canliId === item.id || bekleyenId === item.id) { setOkunanId(null); gonder({ tip: 'sesli_oku_dur' }); return; }
     if (okunanId === item.id) { setOkunanId(null); gonder({ tip: 'sesli_oku_dur' }); return; }
     setOkunanId(item.id);
@@ -819,7 +842,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
       return (
         <View style={{ alignItems: 'flex-start', paddingRight: 48 }}>
           <View style={s.waKart}>
-            <Text style={s.waBaslik}>💬 WhatsApp taslağı · {b.kisi || 'kişiyi sen seç'}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Ikon ad="sohbet" boyut={16} renk="#22c55e" /><Text style={s.waBaslik}>WhatsApp taslağı · {b.kisi || 'kişiyi sen seç'}</Text></View>
             {!!b.numara && <Text style={s.waNumara}>+{b.numara}</Text>}
             <Text selectable style={s.waMetin}>{b.metin}</Text>
             {!!b.not && <Text style={s.waNot}>{b.not}</Text>}
@@ -870,7 +893,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
           onPress={() => ajanAc(item.id)} onLongPress={() => ajanAdlandir(item)} delayLongPress={400}>
           {item.aktif ? <YanipSonen /> : <View style={[s.ajanIsik, { backgroundColor: '#555' }]} />}
           <View style={{ flex: 1 }}>
-            <Text style={[s.sohbetAd, item.ad_verildi && { fontWeight: '700' }]} numberOfLines={1}>{item.ad_verildi ? '📌 ' : ''}{item.ad}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>{item.ad_verildi ? <Ikon ad="sabit" boyut={14} renk={IKON_TURUNCU} /> : null}<Text style={[s.sohbetAd, item.ad_verildi && { fontWeight: '700' }]} numberOfLines={1}>{item.ad}</Text></View>
             <Text style={[s.sohbetAlt, item.aktif && { color: '#86efac' }]} numberOfLines={1}>
               {item.aktif ? 'Çalışıyor' : 'Bitti'} · {onceYazi(item.son)}{item.klasor && item.klasor !== item.ad ? ` · ${item.klasor}` : ''}{(item.calisma ?? 1) > 1 ? ` · ${item.calisma} görev` : ''}
             </Text>
@@ -886,15 +909,15 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
           <View style={{ flexDirection: 'row', gap: 14 }}>
             {item.arsiv && (
               <Pressable onPress={() => ajanArsiv(item, false)} hitSlop={10} accessibilityLabel="Arşivden geri getir">
-                <Text style={{ color: '#888', fontSize: 16 }}>↩︎</Text>
+                <Ikon ad="geri" boyut={18} renk="#888" />
               </Pressable>
             )}
             <Pressable onPress={() => ajanAdlandir(item)} hitSlop={10} accessibilityLabel="Ajanı adlandır">
-              <Text style={{ color: '#888', fontSize: 16 }}>✏️</Text>
+              <Ikon ad="kalem" boyut={18} renk="#888" />
             </Pressable>
             {!item.aktif && (
               <Pressable onPress={() => setSilinecek(item.id)} hitSlop={10} accessibilityLabel="Ajanı sil">
-                <Text style={{ color: '#888', fontSize: 16 }}>🗑</Text>
+                <Ikon ad="cop" boyut={18} renk="#888" />
               </Pressable>
             )}
           </View>
@@ -955,7 +978,8 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
 
   if (macTek)
     return (
-      <MacEkrani gonder={gonder} dinleyici={ekranDinleyici} bagli={!['kopuk', 'baglaniyor'].includes(durum)} geri={menuyeDon} />
+      <MacEkrani gonder={gonder} dinleyici={ekranDinleyici} bagli={!['kopuk', 'baglaniyor'].includes(durum)} geri={menuyeDon}
+        yenidenBaglan={() => yenidenBaglan.current()} />
     );
 
   if (notTek)
@@ -1014,7 +1038,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         </Pressable>
         <Pressable onLongPress={() => Alert.alert('Bağlantıyı unut?', 'Bağlantı kodunu yeniden girmen gerekir.', [
           { text: 'Vazgeç', style: 'cancel' }, { text: 'Unut', style: 'destructive', onPress: cikis }])} hitSlop={8}>
-          <Text style={s.ustDugme}>⚙︎</Text>
+          <Ikon ad="ayar" boyut={20} renk="#aaa" />
         </Pressable>
       </View>
 
@@ -1034,7 +1058,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
           ListFooterComponent={arsivdekiler.length ? (
             <View style={{ gap: 8, marginTop: 8 }}>
               <Pressable onPress={() => setArsivAcik((x) => !x)} hitSlop={8}>
-                <Text style={s.gecmisBaslik}>{arsivAcik ? '▾' : '▸'} Arşiv ({arsivdekiler.length}) · 3 günden eski, adsız ajanlar</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}><Ikon ad={arsivAcik ? 'asagi' : 'sag'} boyut={14} renk="#888" /><Text style={s.gecmisBaslik}>Arşiv ({arsivdekiler.length}) · 3 günden eski, adsız ajanlar</Text></View>
               </Pressable>
               {arsivAcik && arsivdekiler.map((item) => <View key={item.id}>{ajanSatiri(item)}</View>)}
             </View>
@@ -1079,9 +1103,9 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
                       {!!saat && <Text style={s.saat}>{saat}</Text>}
                     </View>
                   );
-                if (item.tur === 'arac') return <Text style={s.ajanArac} numberOfLines={3}>🔧 {item.metin}</Text>;
+                if (item.tur === 'arac') return <Text style={s.ajanArac} numberOfLines={3}>{item.metin}</Text>;
                 if (item.tur === 'sonuc')
-                  return item.metin ? <Text style={[s.ajanSonuc, item.hata && { color: '#f87171' }]} numberOfLines={2}>↳ {item.metin}</Text> : null;
+                  return item.metin ? <Text style={[s.ajanSonuc, item.hata && { color: '#f87171' }]} numberOfLines={2}>{item.metin}</Text> : null;
                 return <Text style={[s.bilgi, { textAlign: 'center' }]}>· {item.metin} ·</Text>;
               }}
             />
@@ -1114,11 +1138,11 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
                       <View style={[s.siraSatir, { paddingLeft: 48 }]}>
                         <Pressable style={s.siraSil} hitSlop={8} accessibilityLabel="Sıradan çıkar"
                           onPress={() => { Haptics.selectionAsync(); setSira((l) => l.filter((y) => y.id !== x.id)); gonder({ tip: 'sira_iptal', id: x.id }); }}>
-                          <Text style={{ color: '#fff', fontSize: 12, fontWeight: '700' }}>✕</Text>
+                          <Ikon ad="kapat" boyut={14} renk="#fff" kalin={2.5} />
                         </Pressable>
                         <Text style={[s.balon, s.benBalon, s.siraBalon, { flexShrink: 1 }]}>{x.metin}</Text>
                       </View>
-                      <Text style={s.siraEtiket}>⏳ sırada{x.kaynak && x.kaynak !== 'telefon' ? ` · ${x.kaynak === 'mac' ? "Mac'ten" : x.kaynak === 'carplay' ? "CarPlay'den" : x.kaynak}` : ''}</Text>
+                      <Text style={s.siraEtiket}>sırada{x.kaynak && x.kaynak !== 'telefon' ? ` · ${x.kaynak === 'mac' ? "Mac'ten" : x.kaynak === 'carplay' ? "CarPlay'den" : x.kaynak}` : ''}</Text>
                     </View>
                   ))}
                 </View>
@@ -1141,7 +1165,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
                   // eskiden servis yalnız boştayken ("bekliyor") tepki veriyordu; bağlantı yokken de yerelden söyler.
                   // Sessiz kipte yalnız yazı; telefonun sessiz anahtarına ses oturumu (ambient) zaten uyuyor.
                   if (!kayitta && (durum === 'bekliyor' || durum === 'kopuk')) {
-                    const t = dokunma.current?.dokun(!sessiz) ?? '';
+                    const t = dokunma.current?.dokun(!sessiz && !videoDurumu.engelli()) ?? '';
                     if (t) {
                       setOrtam(t); clearTimeout(ortamZaman.current);
                       ortamZaman.current = setTimeout(() => setOrtam(''), 5000);
@@ -1157,7 +1181,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
           {kayitta && (
             <View style={s.dinlemeYazi} pointerEvents="none">
               <Text style={s.dinlemeBaslik}>Dinliyorum patron…</Text>
-              <Text style={s.dinlemeAlt}>{Math.floor(kayitSure / 60)}:{String(kayitSure % 60).padStart(2, '0')} · bitince ✓'ye bas</Text>
+              <Text style={s.dinlemeAlt}>{Math.floor(kayitSure / 60)}:{String(kayitSure % 60).padStart(2, '0')} · bitince onay düğmesine bas</Text>
             </View>
           )}
         </View>
@@ -1172,12 +1196,12 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
             <View key={e.anahtar} style={[s.ekCip, e.hata && { borderColor: '#ef4444' }]}>
               {e.tur === 'resim' || e.tur === 'video'
                 ? <Image source={{ uri: e.uri }} style={s.ekResim} />
-                : <Text style={{ fontSize: 22 }}>📄</Text>}
+                : <Ikon ad="belge" boyut={24} renk={IKON_TURUNCU} />}
               {!e.oge && !e.hata && (
                 <View style={s.ekYuzde}><Text style={s.ekYuzdeYazi}>{Math.round(e.yuzde * 100)}%</Text></View>
               )}
               <Pressable style={s.ekSil} hitSlop={8} onPress={() => setEkler((l) => l.filter((x) => x.anahtar !== e.anahtar))}>
-                <Text style={{ color: '#fff', fontSize: 11, fontWeight: '700' }}>✕</Text>
+                <Ikon ad="kapat" boyut={13} renk="#fff" kalin={2.5} />
               </Pressable>
             </View>
           ))}
@@ -1198,34 +1222,34 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         {kayitta ? (
           <>
             <Pressable style={[s.yuvarlak, { backgroundColor: '#2a2a2e' }]} onPress={() => kayitDurdur(false)} hitSlop={6}>
-              <Text style={s.ikon}>✕</Text>
+              <Ikon ad="kapat" boyut={22} />
             </Pressable>
             <View style={s.kayitCubuk}>
               <View style={s.kayitNokta} />
               <Text style={s.kayitCubukYazi}>Dinliyor · {Math.floor(kayitSure / 60)}:{String(kayitSure % 60).padStart(2, '0')}</Text>
             </View>
             <Pressable style={[s.yuvarlak, s.kayitBuyuk, { backgroundColor: '#22c55e' }]} onPress={() => kayitDurdur(true)} hitSlop={6}>
-              <Text style={s.ikon}>✓</Text>
+              <Ikon ad="onay" boyut={24} />
             </Pressable>
           </>
         ) : (
           <>
-            <Pressable style={s.arti} onPress={ekSec} hitSlop={6}><Text style={s.artiYazi}>＋</Text></Pressable>
+            <Pressable style={s.arti} onPress={ekSec} hitSlop={6}><Ikon ad="arti" boyut={26} renk="#aaa" /></Pressable>
             <TextInput style={s.girdi} value={yazi} onChangeText={setYazi} placeholder="Yaz bakalım…"
               placeholderTextColor="#777" multiline onSubmitEditing={yaziGonder} />
             {/* durdur ayrı küçük düğme: gönder/mikrofon meşgulken de çalışır (mesaj serviste sıraya girer) */}
             {mesgul && (
               <Pressable style={s.durdurKucuk} onPress={iptal} hitSlop={8} accessibilityLabel="Durdur">
-                <Text style={s.durdurKucukIkon}>■</Text>
+                <Ikon ad="durdur" boyut={16} renk={IKON_TURUNCU} />
               </Pressable>
             )}
             {yazi.trim() || ekler.length ? (
               <Pressable style={[s.yuvarlak, { backgroundColor: ekYukleniyor ? '#2a2a2e' : '#3b82f6' }]} onPress={yaziGonder}>
-                {ekYukleniyor ? <ActivityIndicator color="#fff" /> : <Text style={s.ikon}>↑</Text>}
+                {ekYukleniyor ? <ActivityIndicator color="#fff" /> : <Ikon ad="gonder" boyut={24} />}
               </Pressable>
             ) : (
               <Pressable style={[s.yuvarlak, { backgroundColor: '#2a2a2e' }]} onPress={kayitBasla} hitSlop={6}>
-                <Text style={s.ikon}>🎙</Text>
+                <Ikon ad="mikrofon" boyut={22} />
               </Pressable>
             )}
           </>

@@ -21,6 +21,8 @@
 #   {"tip":"ekran_bilgi","nokta_g":..,"nokta_y":..,"piksel_g":..,"olcek":..}
 #   {"tip":"ekran_odak","metin":true|false,"rol":"AXTextField"}    odaktaki öğe metin alanı mı
 #   {"tip":"ekran_durum","acik":true|false,"neden":".."}  {"tip":"ekran_hata","metin":".."}
+#   {"tip":"ekran_alindi","i":".."}  numaralı girdi (tık/tuş/yazı) işlendi: telefon yeniden göndermesin
+#   {"tip":"ekran_nabiz"}   akış açıkken her NABIZ_SN'de (ekran değişmese de); telefon sessizlikte yeniden bağlanır
 # u, v: ana ekranın sol üst köşesine göre 0…1 (yardımcı bunu Mac nokta koordinatına çevirir; Retina farkı orada).
 import asyncio, json, subprocess, sys, time, traceback
 from pathlib import Path
@@ -33,6 +35,9 @@ MAKS_YOLDA = 2            # telefona ulaşıp onaylanmamış en çok kare (yava�
 VARSAYILAN_GENISLIK = 1024
 KALITE = 0.5
 FPS = 8
+NABIZ_SN = 2              # ekran değişmese de bu aralıkla telefona "canlıyım" (telefon 7 sn sessizlikte yeniden bağlanır)
+GONDERIM_SURESI = 12      # tek mesaj bu kadar sürede gidemezse hat ölü say
+_islenen_idler: dict[str, float] = {}   # telefonun numaralı girdileri: yeniden gönderilirse ikinci kez işlenmez
 TUSLAR = {"sil", "enter", "esc", "tab", "sol", "sag", "yukari", "asagi", "bosluk", "ileri_sil"}
 
 
@@ -42,12 +47,15 @@ class _Akis:
         self.surec = None
         self.okuyucu = None
         self.bekci = None
+        self.gonderici = None
         self.bekleyen = None     # henüz gönderilmemiş en yeni kare (eskisi gelirse üstüne yazılır)
+        self.olaylar = []        # kare dışı küçük olaylar (odak, bilgi, hata): sırayla gider
         self.yolda = 0
         self.son_gonderim = 0.0
+        self.son_mesaj = 0.0     # telefona en son ne zaman bir şey gitti (nabız için)
         self.son_tamam = time.time()
         self.son_hata = ""
-        self.kilit = asyncio.Lock()
+        self.uyari = asyncio.Event()   # gönderilecek bir şey var / yolda yer açıldı
 
 
 _akis: _Akis | None = None
@@ -63,26 +71,63 @@ def _derle():
         raise RuntimeError("mac-ekran-yardimci derlenemedi: " + r.stderr[-400:])
 
 
-async def _yolla(ws, veri):
+async def _yolla(ws, veri, sure=None):
     try:
-        await ws.send(veri if isinstance(veri, str) else json.dumps(veri, ensure_ascii=False))
+        v = veri if isinstance(veri, str) else json.dumps(veri, ensure_ascii=False)
+        if sure:
+            await asyncio.wait_for(ws.send(v), sure)
+        else:
+            await ws.send(v)
         return True
     except Exception:
         return False
 
 
-async def _sirayi_gonder(a: _Akis):
-    async with a.kilit:
-        while a.bekleyen is not None and a.yolda < MAKS_YOLDA:
-            kare, a.bekleyen = a.bekleyen, None
-            a.yolda += 1
-            a.son_gonderim = time.time()
-            if not await _yolla(a.ws, kare):
-                break
+def _kopar(ws):
+    """Yarı ölü bağlantıyı hemen kopar: telefon yeniden bağlansın (kapanış el sıkışmasını bekleme)."""
+    try:
+        ws.transport.abort()
+    except Exception:
+        pass
+
+
+async def _gonder_dongu(a: _Akis):
+    """Telefona giden her şey bu tek görevden çıkar. Okuyucu (yardımcının çıktısı) ve telefonun mesaj döngüsü
+    websocket'i HİÇ beklemez: yavaş/ölü hatta kareler tıklamaları ve yardımcıyı tıkamaz (eski donmanın kökü)."""
+    try:
+        while True:
+            try:
+                await asyncio.wait_for(a.uyari.wait(), NABIZ_SN)
+            except asyncio.TimeoutError:
+                pass
+            a.uyari.clear()
+            while a.olaylar:
+                if not await _yolla(a.ws, a.olaylar.pop(0), GONDERIM_SURESI):
+                    raise ConnectionError("olay gönderilemedi")
+                a.son_mesaj = time.time()
+            if a.bekleyen is not None and a.yolda < MAKS_YOLDA:
+                kare, a.bekleyen = a.bekleyen, None
+                a.yolda += 1
+                a.son_gonderim = time.time()
+                if not await _yolla(a.ws, kare, GONDERIM_SURESI):
+                    raise ConnectionError("kare gönderilemedi")
+                a.son_mesaj = time.time()
+            elif time.time() - a.son_mesaj >= NABIZ_SN:
+                # ekran değişmezken de "hat canlı" haberi: telefon sessizlikten bağlantının öldüğünü anlar
+                if not await _yolla(a.ws, '{"tip":"ekran_nabiz"}', GONDERIM_SURESI):
+                    raise ConnectionError("nabız gönderilemedi")
+                a.son_mesaj = time.time()
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:
+        print(f"Mac Ekranı: telefona gönderim takıldı ({e}), bağlantı koparıldı", flush=True)
+        _kopar(a.ws)
+        if _akis is a:
+            await durdur(a.ws, neden="gonderim takildi", bildir=False)
 
 
 async def _oku(a: _Akis):
-    """Yardımcının çıktısı: kareler sıraya, diğer olaylar doğrudan telefona."""
+    """Yardımcının çıktısı: kareler (yalnız en yenisi) ve diğer olaylar gönderim görevine. Burada beklenmez."""
     try:
         async for satir in a.surec.stdout:
             try:
@@ -94,11 +139,12 @@ async def _oku(a: _Akis):
                 continue
             if tip == "ekran_kare":
                 a.bekleyen = metin
-                await _sirayi_gonder(a)
+                a.uyari.set()
             elif tip in ("ekran_odak", "ekran_bilgi", "ekran_hata"):
                 if tip == "ekran_hata":
                     a.son_hata = json.loads(metin).get("metin", "")
-                await _yolla(a.ws, metin)
+                a.olaylar = a.olaylar[-20:] + [metin]
+                a.uyari.set()
     except asyncio.CancelledError:
         raise
     except Exception:
@@ -116,10 +162,12 @@ async def _bekle(a: _Akis):
             simdi = time.time()
             if a.yolda >= MAKS_YOLDA and simdi - a.son_gonderim > 4:
                 a.yolda = MAKS_YOLDA - 1          # onay kaybolmuş say, bir kare daha gönderebilsin
-                await _sirayi_gonder(a)
+                a.uyari.set()
             if a.yolda > 0 and simdi - a.son_tamam > 30:
                 print("Mac Ekranı: telefon 30 sn karşılık vermedi, akış durdu", flush=True)
                 await durdur(a.ws, neden="telefon yanit vermiyor")
+                return
+            if a.surec and a.surec.returncode is not None:
                 return
     except asyncio.CancelledError:
         pass
@@ -132,8 +180,10 @@ async def baslat(ws, genislik=VARSAYILAN_GENISLIK):
         # aynı telefon yeniden istedi (yeniden bağlanma / öne gelme): süreci yeniden başlatma, yalnız tazele
         a.surec.stdin.write((json.dumps({"k": "ayar", "genislik": int(genislik)}) + "\n").encode())
         a.surec.stdin.write(b'{"k":"bilgi"}\n{"k":"odak"}\n')
-        await a.surec.stdin.drain()
-        await _yolla(ws, {"tip": "ekran_durum", "acik": True})
+        await asyncio.wait_for(a.surec.stdin.drain(), 3)
+        a.yolda = 0
+        a.olaylar.append('{"tip":"ekran_durum","acik":true}')
+        a.uyari.set()
         return
     if _akis is not None:
         await durdur(_akis.ws, neden="baska cihazda acildi" if _akis.ws is not ws else "")
@@ -150,8 +200,9 @@ async def baslat(ws, genislik=VARSAYILAN_GENISLIK):
         limit=2 ** 25)
     a.okuyucu = asyncio.create_task(_oku(a))
     a.bekci = asyncio.create_task(_bekle(a))
+    a.olaylar.append('{"tip":"ekran_durum","acik":true}')
+    a.gonderici = asyncio.create_task(_gonder_dongu(a))
     print("Mac Ekranı: akış başladı", flush=True)
-    await _yolla(ws, {"tip": "ekran_durum", "acik": True})
 
 
 async def durdur(ws=None, neden="", bildir=True):
@@ -161,7 +212,7 @@ async def durdur(ws=None, neden="", bildir=True):
     if a is None or (ws is not None and a.ws is not ws):
         return
     _akis = None
-    for t in (a.bekci, a.okuyucu):
+    for t in (a.bekci, a.okuyucu, a.gonderici):
         if t and t is not asyncio.current_task():
             t.cancel()
     s = a.surec
@@ -174,7 +225,7 @@ async def durdur(ws=None, neden="", bildir=True):
             except Exception: pass
     print(f"Mac Ekranı: akış durdu{' (' + neden + ')' if neden else ''}", flush=True)
     if bildir:
-        await _yolla(a.ws, {"tip": "ekran_durum", "acik": False, "neden": neden})
+        await _yolla(a.ws, {"tip": "ekran_durum", "acik": False, "neden": neden}, 3)
 
 
 def _sayi(m, ad, alt=0.0, ust=1.0, varsayilan=0.5):
@@ -235,7 +286,7 @@ async def isle(ws, m, arac=False):
             if a and a.ws is ws:
                 a.yolda = max(0, a.yolda - 1)
                 a.son_tamam = time.time()
-                await _sirayi_gonder(a)
+                a.uyari.set()          # beklemeden dön: telefonun mesaj döngüsü (tıklamalar) hiç tıkanmasın
         elif tip == "ekran_girdi":
             a = _akis
             if arac:
@@ -246,7 +297,21 @@ async def isle(ws, m, arac=False):
             c = _girdi_temizle(m)
             if c is None:
                 return
+            i = m.get("i")
+            i = i[:40] if isinstance(i, str) else None
+            if i and i in _islenen_idler:          # bağlantı yenilenince telefon onaysızları yeniden yollar
+                a.olaylar.append(json.dumps({"tip": "ekran_alindi", "i": i}))
+                a.uyari.set()
+                return
             a.surec.stdin.write((json.dumps(c, ensure_ascii=False) + "\n").encode("utf-8"))
-            await a.surec.stdin.drain()
+            await asyncio.wait_for(a.surec.stdin.drain(), 3)
+            if i:
+                simdi = time.time()
+                _islenen_idler[i] = simdi
+                if len(_islenen_idler) > 500:
+                    for eski in [k for k, t in _islenen_idler.items() if simdi - t > 120]:
+                        _islenen_idler.pop(eski, None)
+                a.olaylar.append(json.dumps({"tip": "ekran_alindi", "i": i}))
+                a.uyari.set()
     except Exception:
         traceback.print_exc()

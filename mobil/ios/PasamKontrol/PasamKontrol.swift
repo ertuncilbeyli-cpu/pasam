@@ -8,6 +8,8 @@ struct PasamKontrolBundle: WidgetBundle {
   var body: some Widget {
     PasamSesliSoruKontrol()
     PasamCanliEtkinlik()   // Canlı Etkinlik: kilit ekranı + Dynamic Island (PasamCanliWidget.swift)
+    PasamDurumWidget()     // kilit ekranı araç takımı: Paşam durumu + Mac (PasamDurumWidget.swift)
+    PasamMacWidget()       // kilit ekranı araç takımı: seçilebilir Mac ölçümü (CPU/bellek/disk)
   }
 }
 

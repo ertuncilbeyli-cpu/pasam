@@ -28,6 +28,12 @@ olduğunu bir cümleyle söyle.
    `CLAUDE_GIRIS` (`abonelik` | `api_anahtari`) ayarla. Projeleri `~/Projects` dışındaysa
    `PROJELER_KLASORU`'nu düzelt. iPhone isteniyorsa `IOS_BUNDLE_ID` ve `IOS_TAKIM_KIMLIGI`'ni kullanıcıdan
    al (bkz. `belgeler/ios.md`).
+   **Proje haritası için AÇIK ONAY iste:** kullanıcıya aynen sor: "Projelerini tarayıp her biri hakkında kısa bilgi
+   edineyim mi?" ve şunu söyle: yalnız README, CLAUDE.md ve package.json okunur; .env, .secrets ve anahtar dosyaları
+   asla okunmaz; harita yalnız bu bilgisayarda kalır, hiçbir yere yüklenmez (özet satırlarını kendi Claude hesabıyla
+   ucuz model yazar). Evet derse proje klasörünü sor (varsayılan Mac'te `~/Projects`, Windows'ta
+   `%USERPROFILE%\Projects`), `PROJELER_KLASORU`'na yaz ve `PROJE_TARAMA="evet"` yap. Hayır derse `PROJE_TARAMA="hayir"`
+   yap: hiçbir şey taranmaz; kullanıcı sonra Paşam'a "projeleri tara" demekle açabilir. Cevap almadan TARAMA.
 
 3. **Önce kuru çalıştır:** `./kur.sh --kuru-calistir --sessiz` — adımların sırayla listelendiğini gör.
 

@@ -6,13 +6,17 @@
 import ActivityKit
 import Foundation
 import UIKit
+import WidgetKit
 
 @MainActor
 final class PasamCanli {
   static let ortak = PasamCanli()
   private static let anahtar = "pasam_canli_acik"
+  private static let kaliciAnahtar = "pasam_canli_kalici"
 
   var acik: Bool { UserDefaults.standard.object(forKey: Self.anahtar) as? Bool ?? true }
+  /// "Kilit ekranında hep göster": servis etkinliği iş yokken de açık tutar, ~8 saatte bir yeniler (canli.py)
+  var kalici: Bool { UserDefaults.standard.bool(forKey: Self.kaliciAnahtar) }
 
   private var basladi = false
   private var izlenen = Set<String>()
@@ -42,6 +46,7 @@ final class PasamCanli {
       for await _ in ActivityAuthorizationInfo().activityEnablementUpdates { self.ayarBildir() }
     }
     for e in Activity<PasamEtkinlikAttributes>.activities { izle(e) }
+    adresiPaylas()
     ayarBildir()
   }
 
@@ -52,6 +57,13 @@ final class PasamCanli {
     if !deger { hepsiniKapat() }
     if eski != deger || !deger { ayarBildir() }
     if deger && !eski { tazele() }
+  }
+
+  /// Uygulamadaki "Kilit ekranında hep göster" düğmesi.
+  func kaliciAyarla(_ deger: Bool) {
+    guard deger != kalici else { ayarBildir(); return }
+    UserDefaults.standard.set(deger, forKey: Self.kaliciAnahtar)
+    ayarBildir()
   }
 
   private func hepsiniKapat() {
@@ -90,6 +102,8 @@ final class PasamCanli {
   /// Uygulama öne gelince bilinen token'ları yeniden yolla (servis yeniden başlamış ya da kaçırmış olabilir).
   func tazele() {
     guard basladi else { return }
+    adresiPaylas()
+    WidgetCenter.shared.reloadAllTimelines()   // kilit ekranı araç takımı güncel durumu çeksin
     ayarBildir()
     guard acik else { return }
     if let t = baslatToken { bildir(["tur": "baslat", "token": t]) }
@@ -100,22 +114,28 @@ final class PasamCanli {
   }
 
   private func ayarBildir() {
-    bildir(["tur": "ayar", "acik": acik, "izin": ActivityAuthorizationInfo().areActivitiesEnabled])
+    bildir(["tur": "ayar", "acik": acik, "izin": ActivityAuthorizationInfo().areActivitiesEnabled, "kalici": kalici])
+  }
+
+  /// Servis adresini widget'la paylaş (PasamOrtak: ortak anahtar zinciri).
+  private func adresiPaylas() {
+    if let a = Self.hamAdres() { PasamOrtak.adresYaz(a) }
   }
 
   private static func hex(_ d: Data) -> String { d.map { String(format: "%02x", $0) }.joined() }
 
   // MARK: servise gönderim
-  private static func adres() -> URL? {
+  private static func hamAdres() -> String? {
     guard let belgeler = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first,
           let veri = try? Data(contentsOf: belgeler.appendingPathComponent("baglanti.json")),
           let json = try? JSONSerialization.jsonObject(with: veri) as? [String: Any],
           let a = json["adres"] as? String else { return nil }
-    let desen = try! NSRegularExpression(pattern: "^(wss?)://([^/?#\\s]+)/?\\?(?:.*&)?jeton=([\\w-]+)")
-    let ns = a as NSString
-    guard let m = desen.firstMatch(in: a, range: NSRange(location: 0, length: ns.length)) else { return nil }
-    let sema = ns.substring(with: m.range(at: 1)) == "wss" ? "https" : "http"
-    return URL(string: "\(sema)://\(ns.substring(with: m.range(at: 2)))/medya/canli?jeton=\(ns.substring(with: m.range(at: 3)))")
+    return a
+  }
+
+  private static func adres() -> URL? {
+    guard let a = hamAdres() else { return nil }
+    return PasamOrtak.servisURL(adres: a, yol: "canli")
   }
 
   private func bildir(_ govde: [String: Any], deneme: Int = 0) {
@@ -149,5 +169,9 @@ final class PasamCanliModul: NSObject {
 
   @objc func ayarla(_ acik: Bool) {
     Task { @MainActor in PasamCanli.ortak.ayarla(acik) }
+  }
+
+  @objc func kalici(_ deger: Bool) {
+    Task { @MainActor in PasamCanli.ortak.kaliciAyarla(deger) }
   }
 }

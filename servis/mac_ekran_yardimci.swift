@@ -23,12 +23,29 @@ import ScreenCaptureKit
 
 // ---------------- çıktı ----------------
 let yazmaKuyrugu = DispatchQueue(label: "yaz")
+// Yazılmayı bekleyen kare sayısı: okuyan taraf (servis) yavaşlarsa kareler bellekte birikmesin, yenisi atlanır.
+let kareSayacKilidi = NSLock()
+var yazilmayiBekleyenKare = 0
 func yay(_ s: [String: Any]) {
     guard let d = try? JSONSerialization.data(withJSONObject: s) else { return }
     yazmaKuyrugu.async {
-        FileHandle.standardOutput.write(d)
-        FileHandle.standardOutput.write("\n".data(using: .utf8)!)
+        FileHandle.standardOutput.write(d + Data([0x0A]))
     }
+}
+/// Kare yayını: önceki kareler hâlâ yazılmayı bekliyorsa bunu at (en çok 2 bekleyen).
+func kareYay(_ s: [String: Any]) -> Bool {
+    kareSayacKilidi.lock()
+    if yazilmayiBekleyenKare >= 2 { kareSayacKilidi.unlock(); return false }
+    yazilmayiBekleyenKare += 1
+    kareSayacKilidi.unlock()
+    guard let d = try? JSONSerialization.data(withJSONObject: s) else {
+        kareSayacKilidi.lock(); yazilmayiBekleyenKare -= 1; kareSayacKilidi.unlock(); return false
+    }
+    yazmaKuyrugu.async {
+        FileHandle.standardOutput.write(d + Data([0x0A]))
+        kareSayacKilidi.lock(); yazilmayiBekleyenKare -= 1; kareSayacKilidi.unlock()
+    }
+    return true
 }
 
 // ---------------- ekran / koordinat ----------------
@@ -250,6 +267,11 @@ final class Yakalayici: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sb: CMSampleBuffer, of type: SCStreamOutputType) {
+        // sürekli çalışan kuyrukta geçici nesneler (JPEG verisi, CIImage) birikmesin
+        autoreleasepool { kareIsle(sb, type) }
+    }
+
+    func kareIsle(_ sb: CMSampleBuffer, _ type: SCStreamOutputType) {
         guard type == .screen, sb.isValid else { return }
         // yalnız yeni içerikli kareler: ekran değişmezse ScreenCaptureKit "idle" bildirir → atla
         if let ekler = CMSampleBufferGetSampleAttachmentsArray(sb, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
@@ -267,15 +289,22 @@ final class Yakalayici: NSObject, SCStreamOutput, SCStreamDelegate {
         // imleç kıpırtısı dışında aynı kalan kareleri de at (boyut + örnek baytlar aynıysa)
         let ornek = jpeg.count > 4096 ? jpeg.subdata(in: (jpeg.count / 2)..<(jpeg.count / 2 + 2048)) : jpeg
         if jpeg.count == sonUzunluk && ornek == sonOrnek { return }
-        sonUzunluk = jpeg.count; sonOrnek = ornek
         sira += 1
-        yay(["tip": "ekran_kare", "veri": jpeg.base64EncodedString(), "g": g, "y": y, "n": sira])
+        // atlanırsa "son kare" sayılmasın: ekran sonra durursa en yeni hâli yine gitsin
+        if kareYay(["tip": "ekran_kare", "veri": jpeg.base64EncodedString(), "g": g, "y": y, "n": sira]) {
+            sonUzunluk = jpeg.count; sonOrnek = ornek
+        }
     }
 }
 
 // ---------------- komutlar ----------------
 let yakalayici = Yakalayici()
 var sonOdak: (Bool, String) = (false, "?")
+// Fare/klavye komutları kendi seri kuyruğunda; odak yoklaması (Erişilebilirlik çağrıları, meşgul uygulamada
+// her biri 0,3 sn'ye kadar bekleyebilir) ayrı kuyrukta. Eskiden ikisi de ana iş parçacığındaydı: odak yoklaması
+// takılınca tıklamalar sıraya girip gecikiyor / topluca gidiyordu.
+let girdiKuyrugu = DispatchQueue(label: "girdi", qos: .userInteractive)
+let odakKuyrugu = DispatchQueue(label: "odak", qos: .utility)
 
 func odakYokla(zorla: Bool = false) {
     let (metin, rol, alt, izin) = odakBilgisi()
@@ -304,13 +333,12 @@ func komut(_ m: [String: Any]) {
         if let q = (m["kalite"] as? NSNumber)?.doubleValue { yakalayici.kalite = max(0.2, min(q, 0.9)) }
         if let f = (m["fps"] as? NSNumber)?.intValue { yakalayici.fps = max(1, min(f, 15)) }
         yakalayici.guncelle()
-    case "odak": odakYokla(zorla: true)
     case "bilgi": yay(ekranBilgisi())
     default: break
     }
     if ["tik", "sag", "tus", "yaz"].contains(k) {
         // tıklama/tuştan hemen sonra odak değişmiş olabilir: kısa gecikmeyle yokla
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { odakYokla() }
+        odakKuyrugu.asyncAfter(deadline: .now() + 0.25) { odakYokla() }
     }
 }
 
@@ -371,16 +399,21 @@ Task {
         bekleVeCik(2)
     }
 }
-// odak izleme: değişince bildir
-Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in odakYokla() }
-DispatchQueue.main.async { odakYokla(zorla: true) }
+// odak izleme: değişince bildir (kendi kuyruğunda; yoklama sürerken yenisi üst üste binmez)
+let odakSaati = DispatchSource.makeTimerSource(queue: odakKuyrugu)
+odakSaati.schedule(deadline: .now() + 0.5, repeating: 0.5, leeway: .milliseconds(100))
+odakSaati.setEventHandler { odakYokla() }
+odakSaati.resume()
+odakKuyrugu.async { odakYokla(zorla: true) }
 
 // komut okuyucu: stdin kapanınca çık
 Thread {
     while let satir = readLine(strippingNewline: true) {
         guard let d = satir.data(using: .utf8),
               let m = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { continue }
-        DispatchQueue.main.async { komut(m) }
+        let k = m["k"] as? String ?? ""
+        if k == "odak" { odakKuyrugu.async { odakYokla(zorla: true) }; continue }
+        girdiKuyrugu.async { komut(m) }
     }
     DispatchQueue.main.async { yakalayici.dur(); bekleVeCik() }
 }.start()

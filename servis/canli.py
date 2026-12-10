@@ -315,7 +315,9 @@ def adim(durum_ad, ajan_adlari):
     if not izinli:
         _s["calisiyor"] = False
         return
-    if kalici and simdi - (_v.get("etk_basla") or simdi) >= YENILE:
+    if kalici and _v["etkinlik"] and not _v.get("etk_basla"):
+        with _kilit: _v["etk_basla"] = simdi; _kaydet()   # yaşı bilinmeyen etkinlik: şimdiden say
+    if kalici and simdi - (_v.get("etk_basla") or simdi) >= YENILE and simdi - _s.get("son_start", 0.0) >= YENIDEN_BEKLE:
         # iOS ~8 saatte etkinliği dondurur: eskisini kapat, push-to-start ile tazesini aç
         _log("kalıcı mod: etkinlik yenileniyor")
         if _v["etkinlik"]:
@@ -342,6 +344,8 @@ def adim(durum_ad, ajan_adlari):
             _s["basla"] = _s["aktif_ilk"] or simdi
         elif not aktif and _s.get("is_var") and simdi - _s["aktif_son"] >= BITIS_GECIKME:
             _s["is_var"], _s["bitti_t"] = False, simdi
+        elif not aktif and _s.get("is_var"):
+            return   # bitişi bekliyor (kısa boşlukta "boşta"ya dönüp geri gelmesin)
     ic = _icerik()
     if not _s.get("start_yollandi") and not _v["etkinlik"] and _v["baslat"]:
         # iş sürerken başlatma token'ı yeni geldi (ör. uygulama yeni kuruldu/açıldı): şimdi aç

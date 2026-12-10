@@ -9,7 +9,9 @@ bilgisayarında çalışan açık modeller.
 - 🧠 **İş yapar:** Claude Code ile dosya okur/yazar, komut çalıştırır, program kurar, ekrana bakar,
   fare/klavye kullanır. Riskli işlerden önce mutlaka sorar; tehlikeli komutlar her durumda kapalıdır.
 - 🤖 **Ajanlar:** Uzun işleri ayrı Claude ajanlarına verir, bitince sonucu sesli özetler.
-- 🗂️ **Projelerini tanır:** Kurulumda `~/Projects` klasöründen otomatik proje haritası çıkarır.
+- 🗂️ **Projelerini tanır (izin verirsen):** Kurulum sorar; evet dersen proje klasöründeki her proje için tek satırlık
+  yerel bir harita çıkarır (yalnız README/CLAUDE.md/package.json; `.env` ve anahtar dosyaları asla okunmaz).
+  Hayır dersen hiçbir şey taranmaz; sonra Paşam'a "projeleri tara" demen yeter. Harita haftada bir kendiliğinden yenilenir.
 - 🎬 **Video ve medya:** telefona fotoğraf/video/belge gönderir, telefondan dosya alır; ffmpeg ile keser,
   birleştirir, altyazı ve müzik ekler, dikey yapar, dönüştürür, ekran görüntüsü alır.
 - 📝 **Not defteri, WhatsApp taslağı, uyku/planlı uyanma,** seçenek düğmeli sorular…
@@ -52,7 +54,7 @@ sesiyle) ve sırayla şunları yapar:
 4. Claude Code ve **senin** Claude hesabınla giriş (ya da kendi API anahtarın)
 5. Paşam'a özel Python ortamı ve ses motoru (modeller Hugging Face'teki resmi depolarından indirilir)
 6. Servis; uygulamalara gömülen kısa seslerin (kafaya dokununca söylenen tepkiler, CarPlay uyarıları)
-   kendi ses motoruyla üretilmesi; proje haritası; Mac uygulaması (`/Applications/Paşam.app`);
+   kendi ses motoruyla üretilmesi; proje haritası (yalnız onay verirsen); Mac uygulaması (`/Applications/Paşam.app`);
    oturum açılınca başlatma
 7. Tailscale (isteğe bağlı) ve Paşam'ın açılması
 
@@ -84,6 +86,7 @@ Tek bir adımı yeniden çalıştırmak için: `./kur.sh --adim ses` · Pencerey
 - `PASAM_MODEL`, `PASAM_EFOR` — Paşam'ın modeli ve düşünme eforu (boş bırakırsan kurulum penceresi sorar;
   sonradan pencereden değiştirebilirsin: `open -a Paşam --args --kurulum`)
 - `PROJELER_KLASORU` — proje haritasının çıkarılacağı klasör
+- `PROJE_TARAMA` — `evet` / `hayir`; boşsa kurulum sorar (projeleri tarama izni)
 - `ISLEM_YETKISI` — `hayir` dersen Paşam yalnız okur
 - `IOS_*`, `APNS_*`, `CARPLAY_ACIK` — iPhone uygulaması için kendi Apple kimliklerin ([belgeler/ios.md](belgeler/ios.md))
 - `ANDROID_PAKET`, `FCM_HIZMET_HESABI` — Android uygulaması ([belgeler/android.md](belgeler/android.md))
@@ -157,6 +160,9 @@ Bir başkasının sesini, açık izni olmadan klonlama.
 - Telefon bağlantısı yalnız senin Tailscale ağında, jetonla korunur; dışarıya port açılmaz.
 - Kendi API anahtarını girersen yalnız bu bilgisayarda, Paşam'ın gizli klasöründe (izinleri kısıtlı) durur.
 - Android bildirimleri senin kendi Firebase projenle gider; Paşam'ın ortak bir sunucusu yoktur.
+- Proje haritası yalnız onayınla çıkarılır ve bu bilgisayarda kalır; `.env`, `.secrets`, anahtar/sertifika dosyaları
+  okunmaz. Özet satırları senin Claude hesabınla ucuz modelle yazılır; `servis/ayar.json`'da `"harita_modeli": "yerel"`
+  dersen hiç model çağrılmaz. Kapatmak: Paşam'a "taramayı kapat" de.
 - Paşam `.env`/anahtar dosyalarını kullanabilir ama değerlerini asla söylemez/yazmaz (sistem talimatında).
 
 ## Lisans

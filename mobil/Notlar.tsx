@@ -2,6 +2,7 @@
 // Veri Mac'teki serviste (servis/notlar.json); websocket'le gelir/gider. Medya, sohbetteki gibi /medya/yukle ile yüklenir.
 // Bir nota dokun: Bekliyor → Yapılıyor → Yapıldı. Uzun bas: düzenle / durum seç / sil.
 import { ActionSheetIOS, alertPrompt } from './AndroidKatman';   // Android karşılıkları
+import { Ikon, IKON_TURUNCU } from './Ikon';
 import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, Alert, FlatList, Image, Keyboard, Pressable, StyleSheet, Text, TextInput, View,
@@ -239,7 +240,7 @@ export function NotDefteri({ adres, basliklar, gonder, medyaAc, susturt, sesAyar
               <View style={{ flex: 1 }}>
                 <Text style={st.satirAd} numberOfLines={1}>{item.ad}</Text>
                 <Text style={st.satirAlt} numberOfLines={1}>
-                  {son ? (son.metin || (son.medya ? `📎 ${son.medya.ad}` : '')) : 'Boş'}
+                  {son ? (son.metin || (son.medya ? son.medya.ad : '')) : 'Boş'}
                 </Text>
               </View>
               <View style={{ flexDirection: 'row', gap: 5 }}>
@@ -284,7 +285,7 @@ export function NotDefteri({ adres, basliklar, gonder, medyaAc, susturt, sesAyar
                 <View style={[st.balon, st.yukleniyor]}>
                   {b.tur === 'resim' || b.tur === 'video'
                     ? <Image source={{ uri: b.uri }} style={{ width: 52, height: 52, borderRadius: 8 }} />
-                    : <Text style={{ fontSize: 24 }}>{b.tur === 'ses' ? '🎤' : '📄'}</Text>}
+                    : <Ikon ad={b.tur === 'ses' ? 'mikrofon' : 'belge'} boyut={26} renk={IKON_TURUNCU} />}
                   <Text style={st.satirAlt}>Yükleniyor %{Math.round(b.yuzde * 100)}</Text>
                 </View>
               </View>
@@ -328,28 +329,28 @@ export function NotDefteri({ adres, basliklar, gonder, medyaAc, susturt, sesAyar
         {kayitta ? (
           <>
             <Pressable style={[st.yuvarlak, { backgroundColor: '#2a2a2e' }]} onPress={() => kayitBitir(false)} hitSlop={6}>
-              <Text style={st.ikon}>✕</Text>
+              <Ikon ad="kapat" boyut={22} />
             </Pressable>
             <View style={st.kayitCubuk}>
               <View style={st.kayitNokta} />
               <Text style={st.kayitYazi}>Sesli not · {Math.floor(kayitSure / 60)}:{String(kayitSure % 60).padStart(2, '0')}</Text>
             </View>
             <Pressable style={[st.yuvarlak, { backgroundColor: '#22c55e' }]} onPress={() => kayitBitir(true)} hitSlop={6}>
-              <Text style={st.ikon}>✓</Text>
+              <Ikon ad="onay" boyut={24} />
             </Pressable>
           </>
         ) : (
           <>
-            <Pressable style={st.arti} onPress={ekSec} hitSlop={6} accessibilityLabel="Medya ekle"><Text style={st.artiYazi}>＋</Text></Pressable>
+            <Pressable style={st.arti} onPress={ekSec} hitSlop={6} accessibilityLabel="Medya ekle"><Ikon ad="arti" boyut={26} renk="#aaa" /></Pressable>
             <TextInput style={st.girdi} value={yazi} onChangeText={setYazi} placeholder="Not yaz…"
               placeholderTextColor="#777" multiline />
             {yazi.trim() ? (
               <Pressable style={[st.yuvarlak, { backgroundColor: '#3b82f6' }]} onPress={metinGonder} accessibilityLabel="Notu gönder">
-                <Text style={st.ikon}>↑</Text>
+                <Ikon ad="gonder" boyut={24} />
               </Pressable>
             ) : (
               <Pressable style={[st.yuvarlak, { backgroundColor: '#2a2a2e' }]} onPress={kayitBasla} hitSlop={6} accessibilityLabel="Sesli not kaydet">
-                <Text style={st.ikon}>🎙</Text>
+                <Ikon ad="mikrofon" boyut={22} />
               </Pressable>
             )}
           </>

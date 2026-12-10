@@ -1,5 +1,6 @@
 // Paşam'ın Mac'ten gönderdiği medya: sohbet balonu, tam ekran görüntüleyici ve medya arşivi.
 // Dosyalar Mac'teki servisten https://<mac>.ts.net/medya/<id>?jeton=… adresinden gelir (Range destekli).
+import { Ikon, IKON_TURUNCU, type IkonAd } from './Ikon';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator, Alert, Dimensions, FlatList, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View,
@@ -25,7 +26,7 @@ export function medyaAdresi(ws: string, id: string, onizleme = false) {
 const boyutYazi = (b?: number) =>
   !b ? '' : b > 1 << 30 ? `${(b / (1 << 30)).toFixed(1)} GB` : b > 1 << 20 ? `${(b / (1 << 20)).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
 const sureYazi = (s?: number) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}` : '');
-const IKON: Record<string, string> = { resim: '🖼', video: '🎬', ses: '🎵', dosya: '📄' };
+const IKON: Record<string, IkonAd> = { resim: 'resim', video: 'video', ses: 'muzik', dosya: 'belge' };
 
 // ---------------- sohbet içindeki balon ----------------
 export function MedyaBalon({ oge, ws, ac, uzun }: { oge: MedyaOge; ws: string; ac: (o: MedyaOge) => void; uzun?: () => void }) {
@@ -36,13 +37,13 @@ export function MedyaBalon({ oge, ws, ac, uzun }: { oge: MedyaOge; ws: string; a
         <View>
           <Image source={{ uri: medyaAdresi(ws, oge.id, true) }} style={st.balonResim} resizeMode="cover" />
           {oge.tur === 'video' && (
-            <View style={st.oynat}><Text style={st.oynatYazi}>▶</Text></View>
+            <View style={st.oynat}><Ikon ad="oynat" boyut={20} /></View>
           )}
           {oge.tur === 'video' && !!oge.sure && <Text style={st.sure}>{sureYazi(oge.sure)}</Text>}
         </View>
       ) : (
         <View style={st.dosyaSatir}>
-          <Text style={{ fontSize: 26 }}>{IKON[oge.tur]}</Text>
+          <Ikon ad={IKON[oge.tur] ?? 'belge'} boyut={28} renk={IKON_TURUNCU} />
           <View style={{ flex: 1 }}>
             <Text style={st.dosyaAd} numberOfLines={2}>{oge.ad}</Text>
             <Text style={st.dosyaAlt}>{boyutYazi(oge.boyut)}{oge.sure ? ` · ${sureYazi(oge.sure)}` : ''}</Text>
@@ -61,8 +62,28 @@ async function indir(ws: string, oge: MedyaOge): Promise<File> {
   return File.downloadFileAsync(medyaAdresi(ws, oge.id), hedef);
 }
 
+// Video izlenirken Paşam'ın otomatik konuşmaları (yeni mesaj sesi, bildirim okuma, dokunma tepkisi) çalmaz ve
+// sonradan da okunmaz (gelirken düşürülür). Bilerek basılan hoparlör düğmesi videoyu duraklatıp çalabilir.
+export const videoDurumu = {
+  oynuyor: false, acik: 0,
+  basladi: (() => {}) as () => void,   // video açılınca: çalmakta olan Paşam sesi kesilir (App bağlar)
+  oynatici: null as null | { pause: () => void },
+  /** otomatik sesler engelli mi (video oynuyor ya da video görüntüleyici açık) */
+  engelli() { return this.oynuyor || this.acik > 0; },
+  duraklat() { try { this.oynatici?.pause(); } catch {} this.oynuyor = false; },
+};
+
 function VideoOynatici({ adres }: { adres: string }) {
   const oyuncu = useVideoPlayer({ uri: adres }, (p) => { p.play(); });
+  useEffect(() => {
+    videoDurumu.acik++; videoDurumu.oynatici = oyuncu; videoDurumu.oynuyor = true; videoDurumu.basladi();
+    const a = oyuncu.addListener('playingChange', (e: { isPlaying: boolean }) => { videoDurumu.oynuyor = !!e.isPlaying; });
+    return () => {
+      a.remove();
+      videoDurumu.acik = Math.max(0, videoDurumu.acik - 1);
+      if (videoDurumu.oynatici === oyuncu) { videoDurumu.oynatici = null; videoDurumu.oynuyor = false; }
+    };
+  }, [oyuncu]);
   return <VideoView player={oyuncu} style={{ flex: 1 }} nativeControls contentFit="contain" allowsPictureInPicture />;
 }
 
@@ -109,12 +130,12 @@ export function Goruntuleyici({ oge, ws, kapat }: { oge: MedyaOge | null; ws: st
             </ScrollView>
           ) : oge.tur === 'video' || oge.tur === 'ses' ? (
             <View style={{ flex: 1 }}>
-              {oge.tur === 'ses' && <Text style={st.sesIkon}>🎵</Text>}
+              {oge.tur === 'ses' && <View style={st.sesIkon}><Ikon ad="muzik" boyut={56} renk={IKON_TURUNCU} /></View>}
               <VideoOynatici adres={adres} />
             </View>
           ) : (
             <View style={st.dosyaOrta}>
-              <Text style={{ fontSize: 64 }}>📄</Text>
+              <Ikon ad="belge" boyut={64} renk={IKON_TURUNCU} />
               <Text style={st.dosyaAd}>{oge.ad}</Text>
               <Text style={st.dosyaAlt}>{boyutYazi(oge.boyut)}</Text>
               <Pressable style={st.dugme} onPress={paylas}><Text style={st.dugmeYazi}>Aç / Dosyalar'a kaydet</Text></Pressable>
@@ -154,11 +175,11 @@ export function MedyaArsivi({ liste, ws, ac, sil }: {
             <Image source={{ uri: medyaAdresi(ws, item.id, true) }} style={{ flex: 1, backgroundColor: '#222' }} />
           ) : (
             <View style={st.kareIkon}>
-              <Text style={{ fontSize: 30 }}>{IKON[item.tur]}</Text>
+              <Ikon ad={IKON[item.tur] ?? 'belge'} boyut={32} renk={IKON_TURUNCU} />
               <Text style={st.kareAd} numberOfLines={2}>{item.ad}</Text>
             </View>
           )}
-          {item.tur === 'video' && <Text style={st.sure}>▶ {sureYazi(item.sure)}</Text>}
+          {item.tur === 'video' && <Text style={st.sure}>{sureYazi(item.sure)}</Text>}
         </Pressable>
       )}
     />
@@ -181,7 +202,7 @@ const st = StyleSheet.create({
   tamUst: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: 16, paddingVertical: 10 },
   tamBaslik: { flex: 1, color: '#ccc', fontSize: 14, textAlign: 'center' },
   tamDugme: { color: '#4da3ff', fontSize: 16 },
-  sesIkon: { fontSize: 90, textAlign: 'center', marginTop: 60 },
+  sesIkon: { alignItems: 'center', marginTop: 60 },
   dosyaOrta: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, padding: 24 },
   dugme: { backgroundColor: '#3b82f6', borderRadius: 12, paddingVertical: 12, paddingHorizontal: 20, marginTop: 16 },
   dugmeYazi: { color: '#fff', fontSize: 16, fontWeight: '600' },

@@ -234,6 +234,11 @@ Kurallar:
 - Kullanıcının projeleri {yapilandirma.PROJELER} altında. Claude Code oturum geçmişi ve proje notları {EV}/.claude/projects altında
   (her klasörde *.jsonl oturum kayıtları ve memory/ notları). Bulut klasörleri (iCloud Drive, Google Drive…) varsa {EV}/Library/CloudStorage/ altında.
   claude.ai web sohbetlerine erişimin yok; sorulursa bunu söyle.
+- PROJE HARİTASI (yalnız kullanıcının izniyle, yerel): "projeleri tara / proje haritasını yenile" denirse
+  "{KOK}/harita.py" --izin-ver [--klasor <klasör>] çalıştır (klasör söylenmediyse varsayılan); bu komut izni de açar.
+  "taramayı kapat" denirse "{KOK}/harita.py" --izni-kaldir. Durum: "{KOK}/harita.py" --durum. Yalnız README/CLAUDE.md/
+  package.json okunur; .env/.secrets/anahtar dosyaları ASLA okunmaz. İzin yoksa projeleri kendiliğinden tarama.
+  Yeni harita bir sonraki sohbette sistem talimatına girer; o sohbette gerekirse servis/projeler.md'yi oku.
 - HIZ ÖNEMLİ: cevabı mümkün olan en az araçla ver. Projeler hakkında genel sorularda önce aşağıdaki proje haritasını kullan,
   araç gerekmiyorsa hiç araç kullanma. Gerekirse doğrudan ilgili dosyayı oku (CLAUDE.md, README, memory/MEMORY.md);
   geniş Glob/Grep taramalarından kaçın. Kullanıcı ayrıntı istemedikçe 1-3 araç çağrısında bitir.
@@ -450,6 +455,10 @@ def medya_sunucusu():
             if not hmac.compare_digest(jeton, TELEFON_JETON):
                 return self.send_error(401)
             parca = [x for x in u.path.split("/") if x and x != "medya"]
+            if parca == ["durum"]:
+                # Kilit ekranı araç takımı (PasamKontrol widget'ı): Paşam'ın durumu + Mac ölçümü (canli.py)
+                try: return self._json(canli.durum())
+                except Exception: return self._json({"hata": True}, 500)
             o = medya_bul(parca[0]) if parca else None
             if not o: return self.send_error(404)
             if len(parca) > 1 and parca[1] == "onizleme":

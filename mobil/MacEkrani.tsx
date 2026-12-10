@@ -1,7 +1,12 @@
 // Mac Ekranı: Mac'in ana ekranını canlı izleme ve telefondan dokunarak yönetme.
 // Kareler ve komutlar mevcut (jetonlu) websocket bağlantısından gider; servis tarafı: servis/mac_ekran.py.
-//   tek dokunuş: tık · uzun bas: sağ tık · çift dokunuş: çift tık · tek parmakla sürükle: sürükleme
-//   iki parmak: yakınlaştır / kaydır (yakınlaşmamışken iki parmakla kaydırma Mac'te tekerlek kaydırması)
+//   tek dokunuş: tık · uzun bas: sağ tık · çift dokunuş: çift tık
+//   tek parmakla sürükle: Mac'te sayfa kaydırma (tekerlek; bırakınca hızına göre bir süre süzülür) — tık GİTMEZ
+//   iki kez dokunup ikincide sürükle: fareyle sürükleme (pencere / dosya taşıma, seçim)
+//   iki parmak: yakınlaştır / kaydır (yakınlaşmamışken iki parmakla kaydırma da Mac'te tekerlek kaydırması)
+// Dayanıklılık: servis akış açıkken her 2 sn'de "ekran_nabiz" yollar; 7 sn hiçbir şey gelmezse bağlantı yarı ölü
+// sayılır ve yeniden kurulur. Tık/tuş/yazı numaralıdır, servis "ekran_alindi" ile onaylar; onaylanmayanlar
+// (5 sn'den eskiler hariç) yeniden bağlanınca bir kez daha gider, servis aynı numarayı ikinci kez işlemez.
 //   üç parmakla sağa/sola: masaüstleri arası geçiş
 // Koordinatlar Mac'e 0…1 (ana ekrana göre) gider; Retina / nokta ölçeklemesi Mac tarafında yapılır.
 // Yalnız bu bölümde telefon yan yatırılabilir: yatayda görüntü tüm genişliği kullanır (iki parmakla aşağı/yukarı
@@ -24,6 +29,7 @@ type Props = {
   dinleyici: { current: EkranDinleyici };
   bagli: boolean;          // websocket açık mı (yeniden bağlanınca akış kendiliğinden yeniden istenir)
   geri: () => void;
+  yenidenBaglan?: () => void;   // yarı ölü bağlantıyı bırakıp hemen yenisini kur
 };
 
 type Kare = { id: number; uri: string };
@@ -31,7 +37,10 @@ type Gorunum = { s: number; x: number; y: number };   // s: yakınlaştırma (1 
 type Nokta = { x: number; y: number };
 type Dokunuslar = readonly NativeTouchEvent[];
 
-const DOKUNMA_ESIK = 10;      // bu kadar kayarsa dokunuş değil sürükleme
+const DOKUNMA_ESIK = 10;      // bu kadar kayarsa dokunuş değil kaydırma
+const SESSIZLIK_MS = 7000;    // akış açıkken bu kadar süre servisten hiçbir şey gelmezse yeniden bağlan
+const GIRDI_OMRU_MS = 5000;   // bağlantı koparken gönderilen tık/tuş en çok bu kadar eskiyse yeniden gönderilir
+const SUZULME_ESIK = 0.25;    // px/ms: bırakırken bundan hızlıysa kaydırma süzülerek sürer
 const UZUN_BASMA_MS = 550;
 const CIFT_TIK_MS = 280;
 const MAKS_OLCEK = 8;
@@ -60,6 +69,7 @@ const NEDEN_YAZISI: Record<string, string> = {
   arac: 'Araç (CarPlay) bağlıyken Mac Ekranı kapalı.',
   'baska cihazda acildi': 'Mac Ekranı başka bir cihazda açıldı.',
   'telefon yanit vermiyor': 'Bağlantı yavaşladı, akış durdu.',
+  'gonderim takildi': 'Bağlantı takıldı, yeniden bağlanılıyor…',
   arka_plan: 'Uygulama arka plana geçti.',
 };
 
@@ -70,15 +80,41 @@ const orta = (t: Dokunuslar): Nokta => {
 };
 const mesafe = (t: Dokunuslar) => Math.hypot(t[0].pageX - t[1].pageX, t[0].pageY - t[1].pageY);
 
-export function MacEkrani({ gonder, dinleyici, bagli, geri }: Props) {
+const OTURUM = Math.random().toString(36).slice(2, 8);   // girdi numaraları uygulama açılışları arasında çakışmasın
+const ONAYLI = new Set(['tik', 'sag', 'tus', 'yaz', 'masaustu']);   // kaybolmaması gereken girdiler
+
+export function MacEkrani({ gonder, dinleyici, bagli, geri, yenidenBaglan }: Props) {
   const gonderRef = useRef(gonder);
   gonderRef.current = gonder;
+  const yenidenRef = useRef(yenidenBaglan);
+  yenidenRef.current = yenidenBaglan;
   const yolla = (m: object) => gonderRef.current(m);
+  // onay bekleyen girdiler (tık, tuş, yazı): numara → mesaj + zaman
+  const onaysiz = useRef(new Map<string, { m: object; t: number }>());
+  const girdiNo = useRef(0);
+  const acikRef = useRef(false);
   const girdiYolla = (m: { k: string; u?: number; v?: number; [x: string]: unknown }) => {
     if ((m.k === 'tik' || m.k === 'sag' || m.k === 'surukle') && typeof m.u === 'number' && typeof m.v === 'number')
       sonNokta.current = { u: m.u, v: m.v };
-    gonderRef.current({ tip: 'ekran_girdi', ...m });
+    let mesaj: object = { tip: 'ekran_girdi', ...m };
+    if (ONAYLI.has(m.k)) {
+      const i = `${OTURUM}-${++girdiNo.current}`;
+      mesaj = { ...mesaj, i };
+      onaysiz.current.set(i, { m: mesaj, t: Date.now() });
+      if (!acikRef.current) return;   // akış yeniden kurulunca gider
+    } else if (!acikRef.current) return;   // kaydırma/sürükleme parçaları bayatlar: bağlantı yokken atılır
+    gonderRef.current(mesaj);
   };
+  // akış (yeniden) açılınca onaylanmamış taze girdileri sırayla bir kez daha gönder; bayatları at
+  const onaysizlariGonder = () => {
+    const simdi = Date.now();
+    for (const [i, g] of onaysiz.current) {
+      if (simdi - g.t > GIRDI_OMRU_MS) onaysiz.current.delete(i);
+      else gonderRef.current(g.m);
+    }
+  };
+  const sonMesaj = useRef(Date.now());
+  const yenidenDeneme = useRef(0);
 
   const [kareler, setKareler] = useState<Kare[]>([]);
   const kareNo = useRef(0);
@@ -186,8 +222,12 @@ export function MacEkrani({ gonder, dinleyici, bagli, geri }: Props) {
   // ---------------- servisten gelenler ----------------
   useEffect(() => {
     dinleyici.current = (o: any) => {
+      sonMesaj.current = Date.now();
       switch (o.tip) {
+        case 'ekran_nabiz': break;
+        case 'ekran_alindi': onaysiz.current.delete(o.i); break;
         case 'ekran_kare': {
+          yenidenDeneme.current = 0;
           yolla({ tip: 'ekran_tamam' });     // akış denetimi: bir sonraki kare gelebilir
           const id = ++kareNo.current;
           const uri = `data:image/jpeg;base64,${o.veri}`;
@@ -213,8 +253,8 @@ export function MacEkrani({ gonder, dinleyici, bagli, geri }: Props) {
           break;
         }
         case 'ekran_durum':
-          if (o.acik) { setDurum('acik'); setNeden(''); }
-          else if (o.neden !== undefined) { setDurum('kapali'); setNeden(o.neden || ''); }
+          if (o.acik) { acikRef.current = true; setDurum('acik'); setNeden(''); onaysizlariGonder(); }
+          else if (o.neden !== undefined) { acikRef.current = false; setDurum('kapali'); setNeden(o.neden || ''); }
           break;
         case 'ekran_hata': setNeden(o.metin ?? ''); break;
       }
@@ -226,15 +266,48 @@ export function MacEkrani({ gonder, dinleyici, bagli, geri }: Props) {
   const istenenGenislik = () =>
     genislikSec((tabanRef.current.w || 390) * gorRef.current.s * PixelRatio.get() * 0.75);
   const ac = () => {
+    acikRef.current = false;
     setDurum('bekliyor'); setNeden('');
+    sonMesaj.current = Date.now();
     sonGenislik.current = istenenGenislik();
     yolla({ tip: 'ekran_ac', genislik: sonGenislik.current });
   };
   // bağlanınca / yeniden bağlanınca akışı iste; ekrandan çıkınca kapat
+  const bagliRef = useRef(bagli);
+  bagliRef.current = bagli;
   useEffect(() => {
     if (bagli) ac();
+    else acikRef.current = false;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bagli]);
+  // Sessizlik bekçisi: servis akış açıkken (ekran değişmese de) 2 sn'de bir nabız yollar. 7 sn hiçbir şey
+  // gelmiyorsa bağlantı yarı ölüdür (iOS onclose'u dakikalarca geciktirebilir, giden tıklar boşa gider):
+  // eski soketi bırak, yenisini kur; akış ve onaylanmamış tıklar kendiliğinden geri gelir.
+  const durumRef = useRef(durum);
+  durumRef.current = durum;
+  useEffect(() => {
+    const z = setInterval(() => {
+      if (AppState.currentState !== 'active' || !bagliRef.current) return;
+      const simdi = Date.now();
+      if (durumRef.current !== 'kapali' && simdi - sonMesaj.current > SESSIZLIK_MS) {
+        sonMesaj.current = simdi;
+        acikRef.current = false;
+        setDurum('bekliyor');
+        if (yenidenRef.current) yenidenRef.current(); else ac();
+      }
+    }, 1000);
+    return () => clearInterval(z);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // geçici nedenle kapandıysa (yardımcı düştü, ekran kilitlendi, gönderim takıldı…) kendiliğinden yeniden aç
+  useEffect(() => {
+    if (durum !== 'kapali' || !bagli) return;
+    if (['arac', 'baska cihazda acildi', 'arka_plan'].includes(neden)) return;
+    if (yenidenDeneme.current >= 6) return;   // ısrarla düşüyorsa (izin yok vb.) kullanıcı dokunsun
+    const z = setTimeout(() => { yenidenDeneme.current += 1; ac(); }, 1000 + 1500 * yenidenDeneme.current);
+    return () => clearTimeout(z);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [durum, neden, bagli]);
   useEffect(() => () => { gonderRef.current({ tip: 'ekran_kapat' }); }, []);
   useEffect(() => {
     const d = AppState.addEventListener('change', (st) => {
@@ -274,7 +347,7 @@ export function MacEkrani({ gonder, dinleyici, bagli, geri }: Props) {
 
   // ---------------- dokunma ----------------
   const jest = useRef({
-    mod: 'bos' as 'bos' | 'tek' | 'surukle' | 'iki' | 'uc',
+    mod: 'bos' as 'bos' | 'tek' | 'kaydir' | 'surukle' | 'iki' | 'uc',
     bas: { x: 0, y: 0 } as Nokta, son: { x: 0, y: 0 } as Nokta,
     uzunZ: undefined as ReturnType<typeof setTimeout> | undefined, uzunOldu: false,
     d0: 0, m0: { x: 0, y: 0 } as Nokta, g0: { s: 1, x: 0, y: 0 } as Gorunum, ikiAlt: '' as '' | 'gorunum' | 'mac',
@@ -283,9 +356,53 @@ export function MacEkrani({ gonder, dinleyici, bagli, geri }: Props) {
     tikBekleyen: null as null | { u: number; v: number; x: number; y: number },
     tikZ: undefined as ReturnType<typeof setTimeout> | undefined,
     sonSurukle: 0,
+    suruklemeAdayi: false,      // dokunuştan hemen sonra aynı yere ikinci dokunuş: kayarsa fareyle sürükleme
+    durdurmaDokunusu: false,    // süzülen kaydırmayı durdurmak için dokunuldu: tık sayılmaz
+    kaydirU: undefined as undefined | { u: number; v: number },
+    hiz: [] as { t: number; x: number; y: number }[],
+    suzZ: undefined as ReturnType<typeof setInterval> | undefined,
   }).current;
 
   const uzunIptal = () => { if (jest.uzunZ) { clearTimeout(jest.uzunZ); jest.uzunZ = undefined; } };
+  const suzDurdur = () => {
+    if (!jest.suzZ) return false;
+    clearInterval(jest.suzZ); jest.suzZ = undefined; jest.kaydirBirikim = { x: 0, y: 0 };
+    return true;
+  };
+  useEffect(() => () => { suzDurdur(); uzunIptal(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  // telefon pikseli → Mac noktası (görüntü ölçeğine göre): içerik parmağı izlesin
+  const kaydirCarpan = () => {
+    const t2 = tabanRef.current;
+    return t2.h > 0 ? bilgi.current.y / (t2.h * gorRef.current.s) : 1;
+  };
+  // birikmiş kaydırmayı en çok ~30/sn gönder (tekerlek olayı; dy>0 = içerik aşağı iner, yukarısı görünür)
+  const kaydirGonder = (zorla = false) => {
+    const simdi = Date.now();
+    const b = jest.kaydirBirikim;
+    if (!zorla && simdi - jest.sonKaydir < 33) return;
+    if (Math.abs(b.x) < 1 && Math.abs(b.y) < 1) return;
+    girdiYolla({ k: 'kaydir', dx: Math.round(b.x), dy: Math.round(b.y), ...(jest.kaydirU ?? {}) });
+    jest.kaydirBirikim = { x: 0, y: 0 }; jest.sonKaydir = simdi;
+  };
+  // bırakınca: son ~100 ms'deki hızla süzülerek yavaşlayan kaydırma (iPhone'daki gibi)
+  const suzBaslat = () => {
+    const h = jest.hiz;
+    if (h.length < 2) return;
+    const a = h[0], b = h[h.length - 1];
+    const dt = Math.max(1, b.t - a.t);
+    if (Date.now() - b.t > 80) return;   // parmak durup öyle kalktı: süzülme yok
+    let vx = (b.x - a.x) / dt, vy = (b.y - a.y) / dt;
+    if (Math.hypot(vx, vy) < SUZULME_ESIK) return;
+    const f = kaydirCarpan();
+    suzDurdur();
+    jest.suzZ = setInterval(() => {
+      jest.kaydirBirikim.x += vx * 33 * f;
+      jest.kaydirBirikim.y += vy * 33 * f;
+      kaydirGonder(true);
+      vx *= 0.9; vy *= 0.9;
+      if (Math.hypot(vx, vy) < 0.03) suzDurdur();
+    }, 33);
+  };
   const surukleBirak = (p: Nokta) => {
     const e = esle(p.x, p.y);
     girdiYolla({ k: 'surukle', faz: 'birak', u: e.u, v: e.v });
@@ -317,12 +434,24 @@ export function MacEkrani({ gonder, dinleyici, bagli, geri }: Props) {
         jest.mod = 'tek';
         jest.bas = jest.son = { x: t[0].pageX, y: t[0].pageY };
         jest.uzunOldu = false;
+        jest.durdurmaDokunusu = suzDurdur();   // süzülürken dokunmak yalnız durdurur
+        jest.hiz = [{ t: Date.now(), x: jest.bas.x, y: jest.bas.y }];
+        // az önceki dokunuşun yanına ikinci dokunuş: kalkarsa çift tık, kayarsa fareyle sürükleme
+        const b0 = jest.tikBekleyen;
+        const lx = jest.bas.x - alanKonum.current.x, ly = jest.bas.y - alanKonum.current.y;
+        jest.suruklemeAdayi = !!b0 && Math.hypot(b0.x - lx, b0.y - ly) < 30;
+        if (jest.suruklemeAdayi && jest.tikZ) { clearTimeout(jest.tikZ); jest.tikZ = undefined; }
         uzunIptal();
         jest.uzunZ = setTimeout(() => {
           jest.uzunZ = undefined;
           if (jest.mod !== 'tek') return;
           const e = esle(jest.bas.x, jest.bas.y);
           if (!e.ici) return;
+          const onceki = jest.tikBekleyen;
+          if (onceki) {   // bekleyen ilk dokunuş tık olarak gitsin, sonra sağ tık
+            jest.tikBekleyen = null; if (jest.tikZ) clearTimeout(jest.tikZ); jest.tikZ = undefined;
+            girdiYolla({ k: 'tik', u: onceki.u, v: onceki.v, n: 1 });
+          }
           jest.uzunOldu = true;
           Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
           isaretle(e.lx, e.ly, '#f59e0b');
@@ -354,31 +483,54 @@ export function MacEkrani({ gonder, dinleyici, bagli, geri }: Props) {
           setGor(sinirla({ s, x: m.x - (jest.m0.x - jest.g0.x) * k, y: m.y - (jest.m0.y - jest.g0.y) * k }));
         } else {
           // yakınlaşmamışken iki parmakla kaydırma: Mac'te tekerlek (içerik parmağı izler)
-          const t2 = tabanRef.current;
-          const f = t2.h > 0 ? bilgi.current.y / (t2.h * gorRef.current.s) : 1;
+          const f = kaydirCarpan();
           jest.kaydirBirikim.x += (mm.x - jest.sonOrta.x) * f;
           jest.kaydirBirikim.y += (mm.y - jest.sonOrta.y) * f;
           jest.sonOrta = mm;
-          const simdi = Date.now();
-          if (simdi - jest.sonKaydir > 40 && (Math.abs(jest.kaydirBirikim.x) >= 1 || Math.abs(jest.kaydirBirikim.y) >= 1)) {
-            const e = esle(mm.x, mm.y);
-            girdiYolla({ k: 'kaydir', dx: Math.round(jest.kaydirBirikim.x), dy: Math.round(jest.kaydirBirikim.y),
-              ...(e.ici ? { u: e.u, v: e.v } : {}) });
-            jest.kaydirBirikim = { x: 0, y: 0 }; jest.sonKaydir = simdi;
-          }
+          const e = esle(mm.x, mm.y);
+          jest.kaydirU = e.ici ? { u: e.u, v: e.v } : undefined;
+          kaydirGonder();
         }
         return;
       }
       if (n !== 1) return;
       const p = { x: t[0].pageX, y: t[0].pageY };
+      const onceki = jest.son;
       jest.son = p;
+      const simdiH = Date.now();
+      jest.hiz = [...jest.hiz.filter((h) => simdiH - h.t < 100), { t: simdiH, x: p.x, y: p.y }];
       if (jest.mod === 'tek') {
         if (jest.uzunOldu || Math.hypot(p.x - jest.bas.x, p.y - jest.bas.y) < DOKUNMA_ESIK) return;
         uzunIptal();
         const b = esle(jest.bas.x, jest.bas.y);
-        if (!b.ici) { jest.mod = 'bos'; return; }
-        jest.mod = 'surukle';
-        girdiYolla({ k: 'surukle', faz: 'bas', u: b.u, v: b.v });
+        if (jest.suruklemeAdayi && b.ici) {
+          // dokun + dokunup sürükle: fareyle sürükleme (bekleyen ilk dokunuş tık olarak gitmez)
+          jest.tikBekleyen = null;
+          jest.mod = 'surukle';
+          girdiYolla({ k: 'surukle', faz: 'bas', u: b.u, v: b.v });
+        } else {
+          // tek parmakla sürükleme = sayfa kaydırma; bu dokunuş artık asla tık olmaz
+          const ilk = jest.tikBekleyen;
+          if (ilk && !jest.tikZ) {   // zamanlayıcısını bu dokunuş durdurmuştu: önceki dokunuş tık olarak gitsin
+            jest.tikBekleyen = null;
+            girdiYolla({ k: 'tik', u: ilk.u, v: ilk.v, n: 1 });
+          }
+          jest.mod = 'kaydir';
+          jest.kaydirU = b.ici ? { u: b.u, v: b.v } : undefined;   // tekerlek, parmağın ilk değdiği yerdeki öğeye
+          jest.kaydirBirikim = { x: 0, y: 0 };
+          const f = kaydirCarpan();
+          jest.kaydirBirikim.x += (p.x - jest.bas.x) * f;
+          jest.kaydirBirikim.y += (p.y - jest.bas.y) * f;
+          kaydirGonder(true);
+          return;
+        }
+      }
+      if (jest.mod === 'kaydir') {
+        const f = kaydirCarpan();
+        jest.kaydirBirikim.x += (p.x - onceki.x) * f;
+        jest.kaydirBirikim.y += (p.y - onceki.y) * f;
+        kaydirGonder();
+        return;
       }
       if (jest.mod === 'surukle') {
         const simdi = Date.now();
@@ -393,6 +545,11 @@ export function MacEkrani({ gonder, dinleyici, bagli, geri }: Props) {
       const mod = jest.mod;
       jest.mod = 'bos';
       if (mod === 'surukle') { surukleBirak(jest.son); return; }
+      if (mod === 'kaydir') {
+        kaydirGonder(true);           // kalan parça
+        if (!iptal) suzBaslat();
+        return;
+      }
       if (iptal) return;
       if (mod === 'uc') {
         const dx = jest.uc.x - jest.uc0.x, dy = jest.uc.y - jest.uc0.y;
@@ -406,6 +563,7 @@ export function MacEkrani({ gonder, dinleyici, bagli, geri }: Props) {
         return;
       }
       if (mod !== 'tek' || jest.uzunOldu) return;
+      if (jest.durdurmaDokunusu) { jest.durdurmaDokunusu = false; return; }   // süzülmeyi durdurmaktı, tık değil
       // dokunuş: kısa sürede ikincisi gelirse çift tık
       const e = esle(jest.bas.x, jest.bas.y);
       if (!e.ici) return;
@@ -530,7 +688,7 @@ export function MacEkrani({ gonder, dinleyici, bagli, geri }: Props) {
               <>
                 <Text style={st.ortaYazi}>{NEDEN_YAZISI[neden] ?? (neden ? `Akış durdu: ${neden}` : 'Akış durdu.')}</Text>
                 {neden !== 'arac' && (
-                  <Pressable style={st.dugme} onPress={ac}><Text style={st.dugmeYazi}>Yeniden dene</Text></Pressable>
+                  <Pressable style={st.dugme} onPress={() => { yenidenDeneme.current = 0; ac(); }}><Text style={st.dugmeYazi}>Yeniden dene</Text></Pressable>
                 )}
               </>
             ) : (
@@ -542,7 +700,7 @@ export function MacEkrani({ gonder, dinleyici, bagli, geri }: Props) {
           </View>
         )}
         {kareVar && durum === 'kapali' && (
-          <Pressable style={[st.serit, yatay && { top: 52 }]} onPress={neden === 'arac' ? undefined : ac}>
+          <Pressable style={[st.serit, yatay && { top: 52 }]} onPress={neden === 'arac' ? undefined : () => { yenidenDeneme.current = 0; ac(); }}>
             <Text style={st.seritYazi}>{NEDEN_YAZISI[neden] ?? 'Akış durdu.'}{neden === 'arac' ? '' : ' Yeniden başlatmak için dokun.'}</Text>
           </Pressable>
         )}
@@ -554,7 +712,7 @@ export function MacEkrani({ gonder, dinleyici, bagli, geri }: Props) {
         {!!bilgiYazi && <View style={st.rozet} pointerEvents="none"><Text style={st.rozetYazi}>{bilgiYazi}</Text></View>}
         {ipucu && kareVar && (
           <View style={st.ipucu} pointerEvents="none">
-            <Text style={st.ipucuYazi}>Dokun: tık · Uzun bas: sağ tık · İki kez: çift tık · Sürükle: taşı{'\n'}İki parmak: yakınlaştır/kaydır · Üç parmak sağa/sola: masaüstü</Text>
+            <Text style={st.ipucuYazi}>Dokun: tık · Uzun bas: sağ tık · İki kez: çift tık · Sürükle: kaydır{'\n'}Dokun + dokunup sürükle: taşı · İki parmak: yakınlaştır · Üç parmak: masaüstü</Text>
           </View>
         )}
       </View>

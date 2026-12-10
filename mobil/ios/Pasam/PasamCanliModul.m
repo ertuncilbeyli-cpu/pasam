@@ -3,4 +3,5 @@
 
 @interface RCT_EXTERN_MODULE(PasamCanliModul, NSObject)
 RCT_EXTERN_METHOD(ayarla:(BOOL)acik)
+RCT_EXTERN_METHOD(kalici:(BOOL)deger)
 @end
