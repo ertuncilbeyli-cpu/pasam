@@ -58,8 +58,8 @@ final class CarPlaySahne: UIResponder, CPTemplateApplicationSceneDelegate {
   }
 
   @available(iOS 26.4, *)
-  /// CarPlay bu şablonda en çok 2 düğme gösteriyor: beklerken [Konuş, Sohbetler], dinlerken [Dur, Gönder],
-  /// düşünürken/konuşurken [Dur, Sohbetler] (Dur: dinlemeyi ya da Paşam'ın cevabını keser, Mac'teki Paşam'ın durdurma tuşu gibi).
+  /// CarPlay bu şablonda en çok 2 düğme gösteriyor: beklerken [Konuş], dinlerken [Dur, Gönder],
+  /// düşünürken/konuşurken [Dur] (Dur: dinlemeyi ya da Paşam'ın cevabını keser, Mac'teki Paşam'ın durdurma tuşu gibi).
   private func dugmeler(_ durum: String) -> [CPButton] {
     let mesgul = ["dinliyor", "dusunuyor", "konusuyor"].contains(durum)
     let konus: CPButton
@@ -76,11 +76,8 @@ final class CarPlaySahne: UIResponder, CPTemplateApplicationSceneDelegate {
       gonder.title = "Gönder"
       return [konus, gonder]
     }
-    let liste = CPButton(image: CarPlayKafa.simge("list.bullet")) { [weak self] _ in
-      Task { @MainActor in self?.sohbetListesiniAc() }
-    }
-    liste.title = "Sohbetler"
-    return [konus, liste]
+    // "Sohbetler" düğmesi kaldırıldı (10 Ara 2026, patron isteği): CarPlay tek sohbetten gider.
+    return [konus]
   }
 
   // MARK: sohbet listesi (hangi Paşam sohbetiyle konuşulacağı seçilir)
