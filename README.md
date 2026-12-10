@@ -1,5 +1,15 @@
 # Paşam
 
+<div align="center">
+
+https://github.com/ertuncilbeyli-cpu/pasam/releases/download/tanitim-videosu/pasam-github-yatay-web.mp4
+
+<video src="https://github.com/ertuncilbeyli-cpu/pasam/releases/download/tanitim-videosu/pasam-github-yatay-web.mp4" controls muted width="100%"></video>
+
+<sub>Tanıtım videosu (2 dk). Dikey sürüm: <a href="https://github.com/ertuncilbeyli-cpu/pasam/releases/download/tanitim-videosu/pasam-github-dikey-web.mp4">indir</a> · Müzik: Envato Elements lisanslı.</sub>
+
+</div>
+
 **Bilgisayarında yaşayan, Türkçe konuşan, huysuz ama sadık sesli asistan.** (Mac; Windows deneysel) Ona "patron" dersin, o da sana
 söylene söylene ama eksiksiz iş yapar. Beyni senin kendi **Claude Code** hesabın; sesi ve kulağı tamamen
 bilgisayarında çalışan açık modeller.
