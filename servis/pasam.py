@@ -3,7 +3,7 @@
 # Arayüz (Swift, çentik penceresi) buna ws://127.0.0.1:47800 üzerinden bağlanır.
 #
 # Arayüzden gelen:  {"tip":"dinle_basla"} {"tip":"dinle_bitir"} {"tip":"yaz","metin":".."} {"tip":"iptal"}  (tek sohbet var; sohbet listesi yok)
-# Ajanlar:          {"tip":"ajan_listesi"} {"tip":"ajan_adlandir","id","ad"} {"tip":"ajan_sil","id"} {"tip":"ajan_arsiv","id","arsiv":bool}
+# Ajanlar:          {"tip":"ajan_listesi"} {"tip":"ajan_adlandir","id","ad"} {"tip":"ajan_sil","id"} {"tip":"ajan_arsiv","id","arsiv":bool} {"tip":"ajan_kilit","id","kilitli":bool}
 #                   → {"tip":"ajan_listesi","liste":[..],"arsivdekiler":[..]}
 # Arayüzden gelen (ek): {"tip":"ozetle","oturum":"local_…"}  → okunmamış oturumun son cevabını özetler
 # Arayüze giden:    {"tip":"durum","durum":"bekliyor|dinliyor|yaziya_ceviriyor|dusunuyor|konusuyor"}
@@ -132,6 +132,8 @@ Kurallar:
   * zor kod (mimari, karmaşık hata ayıklama, çok dosyalı büyük değişiklik) → --model opus --efor medium;
     çok zor ya da kritikse --efor high. Emin değilsen sonnet + medium. Kullanıcı model/efor söylerse ona uy.
  
+  Biten ajanlar 2 saat sonra listeden kendiliğinden kaldırılır (arşive gider, silinmez); kullanıcı "kalıcı ajan" /
+  "silinmesin" derse ajan.py'ye --kilitli ekle (kilitli ajan temizlenmez; kullanıcı listedeki kilit düğmesinden de açıp kapatır).
   Çalışan ajanı yeni talimatla sürdürmek için yalnız ajan.py ... --oturum <kimlik> yeter: eski süreci kendisi durdurur
   ve "yerine geçti" diye işaretler (eski çalışma için "bitti" turu açılmaz); elle kill ETME. AÇMADAN ÖNCE "{KOK}/ajan.py" --son ile son ajanlara bak:
   * Aynı konunun devamıysa ve ilgili ajan son ~24 saatte kullanıldıysa onu sürdür: aynı adla --surdur (o adlı son
@@ -1927,11 +1929,17 @@ async def ajan_izle():
     son_arsiv = 0
     while True:
         try:
-            if time.time() - son_arsiv > 3600:
-                # 3 günden uzun kullanılmayan, adı kullanıcıca verilmemiş ajanlar arşive (silinmez, geri getirilebilir)
+            if time.time() - son_arsiv > 600:
+                # biten ajanlar 2 saat sonra, adı verilmemiş eskiler 3 gün sonra listeden arşive alınır (silinmez,
+                # geri getirilebilir; kilitli ve çalışan ajana dokunulmaz)
                 son_arsiv = time.time()
-                n = await asyncio.to_thread(ajan_kayit.otomatik_arsivle)
-                if n: print(f"{n} eski ajan arşive alındı", flush=True)
+                n = await asyncio.to_thread(ajan_kayit.biten_temizle) + await asyncio.to_thread(ajan_kayit.otomatik_arsivle)
+                sil_n = await asyncio.to_thread(ajan_kayit.arsiv_temizle)   # arşivde 1 hafta kullanılmayan: Çöp Kutusu'na
+                if sil_n: print(f"{sil_n} ajan arşivde 1 hafta kullanılmadığı için Çöp Kutusu'na taşındı", flush=True); n += sil_n
+                if n:
+                    print(f"{n} ajan arşive alındı", flush=True)
+                    veri = await ajan_listesi_json()
+                    for w in list(istemciler): asyncio.create_task(_gonder(w, veri))
             for f in AJAN_DIZINI.glob("*.json"):
                 try: a = json.loads(f.read_text())
                 except Exception: f.unlink(missing_ok=True); continue
@@ -2150,10 +2158,11 @@ async def baglanti(ws, telefon=False):
             elif tip == "ajan_listesi":
                 # tüm ajanlar (çalışan + bitmiş), son etkinliğe göre yeniden eskiye; arşivdekiler ayrı; yalnız isteyene
                 await ws.send(await ajan_listesi_json())
-            elif tip in ("ajan_adlandir", "ajan_sil", "ajan_arsiv") and m.get("id"):
+            elif tip in ("ajan_adlandir", "ajan_sil", "ajan_arsiv", "ajan_kilit") and m.get("id"):
                 try:
                     if tip == "ajan_adlandir": ajan_kayit.adlandir(m["id"], m.get("ad", ""))
                     elif tip == "ajan_sil": ajan_kayit.sil(m["id"])    # kalıcı değil: kayıt arşive, çıktı Çöp Kutusu'na
+                    elif tip == "ajan_kilit": ajan_kayit.kilitle(m["id"], bool(m.get("kilitli", True)))   # kilitli ajan otomatik temizlenmez
                     else: ajan_kayit.arsivle(m["id"], bool(m.get("arsiv", True)))
                 except Exception: traceback.print_exc()
                 veri = await ajan_listesi_json()
@@ -2161,6 +2170,7 @@ async def baglanti(ws, telefon=False):
                     asyncio.create_task(_gonder(w, veri))
             elif tip == "ajan_izle" and m.get("id"):
                 # bir ajanın konuşma kaydı: ofset=0 baştan (son 300 adım), sonra yalnız yeni eklenenler
+                if not m.get("ofset"): await asyncio.to_thread(ajan_kayit.acildi, m["id"])   # açılan ajan silme sayacını sıfırlar
                 ol, of, aktif, kayit = await asyncio.to_thread(ajan_kayit.olaylar, m["id"], int(m.get("ofset") or 0))
                 await ws.send(json.dumps({"tip": "ajan_olaylari", "id": m["id"], "ofset": of, "olaylar": ol,
                                           "aktif": aktif, "kayit": kayit, "ilk": not m.get("ofset")}, ensure_ascii=False))

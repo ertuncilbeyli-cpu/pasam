@@ -9,7 +9,7 @@ export type IkonAd =
   | 'hoparlor' | 'durdur' | 'gonder' | 'mikrofon' | 'arti' | 'kapat' | 'onay' | 'ayar'
   | 'belge' | 'resim' | 'video' | 'muzik' | 'atac' | 'oynat' | 'geri' | 'kalem' | 'cop'
   | 'sabit' | 'sohbet' | 'arac' | 'pano' | 'saat' | 'asagi' | 'sag' | 'sol' | 'yukari'
-  | 'dallan' | 'robot' | 'sil' | 'enter' | 'tab';
+  | 'dallan' | 'robot' | 'sil' | 'enter' | 'tab' | 'kilit' | 'kilitacik';
 
 export function Ikon({ ad, boyut = 22, renk = '#fff', kalin = 2 }: { ad: IkonAd; boyut?: number; renk?: string; kalin?: number }) {
   const p = { stroke: renk, strokeWidth: kalin, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, fill: 'none' };
@@ -84,6 +84,10 @@ export function Ikon({ ad, boyut = 22, renk = '#fff', kalin = 2 }: { ad: IkonAd;
         <Line {...p} x1="10" y1="11" x2="10" y2="17" />
         <Line {...p} x1="14" y1="11" x2="14" y2="17" />
       </>); break;
+    case 'kilit':
+      ic = (<><Rect {...p} x="5" y="11" width="14" height="9" rx="2.5" /><Path {...p} d="M8 11V8a4 4 0 0 1 8 0v3" /></>); break;
+    case 'kilitacik':
+      ic = (<><Rect {...p} x="5" y="11" width="14" height="9" rx="2.5" /><Path {...p} d="M8 11V8a4 4 0 0 1 7.5-1.9" /></>); break;
     case 'sabit':
       ic = (<><Path {...p} d="M9 3.5h6l-1 6 3 3.5H7l3-3.5-1-6z" /><Line {...p} x1="12" y1="13" x2="12" y2="21" /></>); break;
     case 'sohbet':

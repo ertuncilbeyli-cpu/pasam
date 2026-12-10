@@ -40,7 +40,7 @@ type Mesaj = { id: string; tur: 'ben' | 'o' | 'bilgi' | 'hata' | 'medya' | 'bagl
 // Tek sohbet var (sohbet listesi yok). Ajan = bir Claude Code oturumu; aynı oturumu sürdüren çalışmalar tek satır.
 type Ekran = 'sohbet' | 'medya' | 'ajanlar' | 'ajan' | 'notlar';
 type AjanOzet = { id: string; ad: string; klasor: string; basla?: number; bitis?: number | null; aktif: boolean; son: number; kayit: boolean;
-  konu?: string; ozet?: string; ad_verildi?: boolean; arsiv?: boolean; calisma?: number; model_efor?: string };
+  konu?: string; ozet?: string; ad_verildi?: boolean; arsiv?: boolean; kilitli?: boolean; calisma?: number; model_efor?: string };
 type AjanOlay = { tur: 'ben' | 'o' | 'arac' | 'sonuc' | 'bilgi'; metin: string; zaman?: number | null; hata?: boolean };
 // Öndeyken sessiz anahtarına uyar (iOS "ambient"). Arka plana geçerken "playback"e döner ki konuşma sürsün
 // (iOS'ta arka planda çalabilen mod sessiz anahtarını yok sayar; ikisi birden mümkün değil).
@@ -949,6 +949,14 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
     gonder({ tip: 'ajan_sil', id: item.id }); setSilinecek(null);
   };
   const ajanArsiv = (item: AjanOzet, arsiv: boolean) => gonder({ tip: 'ajan_arsiv', id: item.id, arsiv });
+  // kilitli ajan 2 saat sonra otomatik temizlenmez (biten ajanlar listeden arşive alınır)
+  const ajanKilit = (item: AjanOzet) => {
+    Haptics.selectionAsync().catch(() => {});
+    const k = !item.kilitli;
+    setAjanListesi((l) => l?.map((x) => (x.id === item.id ? { ...x, kilitli: k } : x)) ?? l);
+    setArsivdekiler((l) => l.filter((x) => x.id !== item.id || !k));
+    gonder({ tip: 'ajan_kilit', id: item.id, kilitli: k });
+  };
   const goster: Ekran = ekran;
   const sekme = (e: Ekran) => {
     setEkran((x) => (x === e ? 'sohbet' : e));
@@ -983,6 +991,9 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
                 <Ikon ad="geri" boyut={18} renk="#888" />
               </Pressable>
             )}
+            <Pressable onPress={() => ajanKilit(item)} hitSlop={10} accessibilityLabel={item.kilitli ? 'Kilidi aç' : 'Kilitle (otomatik temizlenmesin)'}>
+              <Ikon ad={item.kilitli ? 'kilit' : 'kilitacik'} boyut={18} renk={item.kilitli ? IKON_TURUNCU : '#888'} />
+            </Pressable>
             <Pressable onPress={() => ajanAdlandir(item)} hitSlop={10} accessibilityLabel="Ajanı adlandır">
               <Ikon ad="kalem" boyut={18} renk="#888" />
             </Pressable>

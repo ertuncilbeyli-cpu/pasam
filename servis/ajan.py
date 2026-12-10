@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Paşam'ın arka plan ajanı başlatıcısı.
-kullanım: ajan.py "<kısa ad>" <çalışma klasörü> <görev dosyası> [--model M] [--efor E] [--devam] [--surdur]
+kullanım: ajan.py "<kısa ad>" <çalışma klasörü> <görev dosyası> [--model M] [--efor E] [--devam] [--surdur] [--kilitli]
+  --kilitli: kalıcı ajan; biten ajanlar 2 saat sonra listeden otomatik kaldırılır, kilitli olan kalır (kullanıcı kilidi listeden açabilir).
   --devam: aynı klasördeki son ajan konuşmasını sürdürür (claude --continue).
   --surdur: aynı adlı son ajanın konuşmasını sürdürür (yoksa yeni ajan açar; klasörü o ajanınki olur).
   --oturum <kimlik>: belirli bir konuşmayı sürdürür (o oturumun hâlâ çalışan süreci varsa düzgünce durdurulup
@@ -37,6 +38,7 @@ a.add_argument("--devam", action="store_true")
 a.add_argument("--oturum", help="belirli bir Claude Code oturumunu sürdür (claude --resume)")
 a.add_argument("--surdur", action="store_true", help="aynı adlı son ajanı sürdür")
 a.add_argument("--konu", help="listede görünecek kısa konu")
+a.add_argument("--kilitli", action="store_true", help="kalıcı ajan: biten ajanlar gibi 2 saat sonra otomatik temizlenmez")
 a.add_argument("--add-dir", action="append", default=[])
 g = a.parse_args()
 klasor = Path(g.klasor).expanduser().resolve()
@@ -118,7 +120,7 @@ platform_uyum.uyanik_tut(pid=p.pid)
 (S / "ajanlar").mkdir(exist_ok=True)
 (S / "ajanlar" / f"{p.pid}.json").write_text(json.dumps(
     {"pid": p.pid, "ad": g.ad, "cikti": str(cikti), "klasor": str(klasor), "basla": int(time.time()), "oturum": oturum, "gorev": str(gorev),
-     "beyin": os.environ.get("PASAM_BEYIN"), "model": g.model, "efor": g.efor, **({"konu": g.konu} if g.konu else {})},
+     "beyin": os.environ.get("PASAM_BEYIN"), "model": g.model, "efor": g.efor, **({"konu": g.konu} if g.konu else {}), **({"kilitli": True} if g.kilitli else {})},
     ensure_ascii=False))
 print(f"ajan başladı: {g.ad} pid={p.pid} model={g.model} efor={g.efor} çıktı={cikti}")
 print("Bitince Paşam servisi kendisi haber verecek; beklemene ya da yoklamana gerek yok.")

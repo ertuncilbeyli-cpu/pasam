@@ -26,6 +26,7 @@ struct AjanOzet: Identifiable, Equatable {
     var ozet: String        // son görevin sonuç özeti
     var adVerildi: Bool
     var arsiv: Bool
+    var kilitli: Bool
     var modelEfor: String
 
     init?(_ d: [String: Any]) {
@@ -40,6 +41,7 @@ struct AjanOzet: Identifiable, Equatable {
         ozet = d["ozet"] as? String ?? ""
         adVerildi = d["ad_verildi"] as? Bool ?? false
         arsiv = d["arsiv"] as? Bool ?? false
+        kilitli = d["kilitli"] as? Bool ?? false
     }
 }
 
@@ -289,6 +291,12 @@ func durumRengi(_ d: String) -> NSColor {
         gonder(["tip": "ajan_sil", "id": id])
     }
     func ajanArsiv(_ id: String, _ arsiv: Bool) { gonder(["tip": "ajan_arsiv", "id": id, "arsiv": arsiv]) }
+    /// kilitli ajan 2 saat sonra otomatik temizlenmez
+    func ajanKilit(_ id: String, _ kilitli: Bool) {
+        if let i = ajanListesi.firstIndex(where: { $0.id == id }) { ajanListesi[i].kilitli = kilitli }
+        if kilitli { arsivdekiler.removeAll { $0.id == id } }
+        gonder(["tip": "ajan_kilit", "id": id, "kilitli": kilitli])
+    }
 }
 
 // MARK: - 3D robot kafası
@@ -941,6 +949,9 @@ struct AjanListesi: View {
                         Button { m.ajanArsiv(a.id, false) } label: { Image(systemName: "arrow.uturn.backward").font(.system(size: 11)) }
                             .buttonStyle(.plain).foregroundColor(.white.opacity(0.55)).help("Arşivden geri getir")
                     }
+                    Button { m.ajanKilit(a.id, !a.kilitli) } label: { Image(systemName: a.kilitli ? "lock.fill" : "lock.open").font(.system(size: 11)) }
+                        .buttonStyle(.plain).foregroundColor(a.kilitli ? .orange : .white.opacity(0.45))
+                        .help(a.kilitli ? "Kilidi aç" : "Kilitle (otomatik temizlenmesin)")
                     Button { duzenle(a) } label: { Image(systemName: "pencil").font(.system(size: 11)) }
                         .buttonStyle(.plain).foregroundColor(.white.opacity(0.45)).help("Yeniden adlandır")
                     if !a.aktif {

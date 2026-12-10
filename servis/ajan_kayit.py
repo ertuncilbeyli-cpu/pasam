@@ -12,6 +12,8 @@ SILINEN = KOK / "ajan-silinen.json"   # kullanıcının sildiği ajan kayıtlar�
 CIKTI = KOK / "ajanlar" / "cikti"
 PROJELER = Path.home() / ".claude" / "projects"
 SINIR = 400   # en çok bu kadar ajan çalışması hatırlanır
+BITEN_SAAT = 2   # biten (bitti/hata/yerine geçildi) ajan bu kadar saat sonra listeden arşive alınır (kilitli olmayan)
+SIL_GUN = 7   # arşivde bu kadar gün hiç kullanılmayan (sürdürülmez, açılmaz, kilitlenmez) ajan Çöp Kutusu'na taşınır
 ARSIV_GUN = 3   # bu kadar gün kullanılmayan, adı kullanıcıca verilmemiş ajan otomatik arşivlenir
 # Bir "ajan" = bir Claude Code oturumu: aynı oturumu sürdüren her çalışma (ajan.py --oturum / --surdur) aynı ajandır.
 
@@ -113,7 +115,7 @@ def ekle(a):
     var = next((x for x in liste if x["id"] == k), None)
     if var is None:
         var = {"id": k, "bitis": None}; liste.append(var)
-    for alan in ("ad", "klasor", "cikti", "basla", "pid", "oturum", "gorev", "sohbet", "konu", "model", "efor"):
+    for alan in ("ad", "klasor", "cikti", "basla", "pid", "oturum", "gorev", "sohbet", "konu", "model", "efor", "kilitli"):
         if a.get(alan) is not None: var[alan] = a[alan]
     if not var.get("konu") and var.get("gorev"): var["konu"] = gorev_ozeti(var["gorev"])
     var["bitis"] = None
@@ -208,6 +210,7 @@ def ozet_liste(arsiv=False):
                     "son": max(_son_zaman(c, f if c is x else None) for c in calismalar), "kayit": bool(f),
                     "konu": x.get("konu") or gorev_ozeti(x.get("gorev") or ""), "ozet": x.get("sonuc") or "", "calisma": len(calismalar),
                     "ad_verildi": bool(x.get("ad_verildi")), "arsiv": bool(x.get("arsiv")),
+                    "kilitli": any(c.get("kilitli") for c in calismalar),
                     "model_efor": model_efor(x)})
     out.sort(key=lambda a: -a["son"])
     return out
@@ -244,6 +247,27 @@ def arsivle(kimlik, deger=True):
     return bool(grup)
 
 
+def kilitle(kimlik, deger=True):
+    """Ajanı kilitler / kilidini açar: kilitli ajan otomatik temizlenmez (otomatik arşive de girmez).
+    Kilitlenen arşivdeki ajan listeye geri döner. Ajanın tüm çalışmalarına yazılır."""
+    liste = liste_al()
+    _, grup = _grup_bul(liste, kimlik)
+    for x in grup:
+        if deger: x["kilitli"] = True; x.pop("arsiv", None)
+        else: x.pop("kilitli", None)
+    _kaydet(liste)
+    return bool(grup)
+
+
+def acildi(kimlik):
+    """Kullanıcı ajanı açtı (akışına baktı): arşivdeyse 1 haftalık silme sayacı sıfırlanır."""
+    liste = liste_al()
+    _, grup = _grup_bul(liste, kimlik)
+    simdi = int(time.time())
+    for x in grup: x["son_acilis"] = simdi
+    if grup: _kaydet(liste)
+
+
 def sil(kimlik):
     """Ajanı listeden kaldırır, kalıcı silmez: kayıtlar ajan-silinen.json'a, çıktı dosyaları Çöp Kutusu'na gider.
     Çalışan ajan silinmez. Claude Code konuşma kaydına (jsonl) dokunulmaz."""
@@ -251,6 +275,7 @@ def sil(kimlik):
     liste = liste_al()
     _, grup = _grup_bul(liste, kimlik)
     if not grup or any(x.get("bitis") is None for x in grup): return False
+    if any(x.get("kilitli") for x in grup): return False   # kilitli ajan silinmez (önce kilidi açılmalı)
     cop = Path.home() / ".Trash"
     for x in grup:
         c = Path(x.get("cikti") or "")
@@ -266,13 +291,41 @@ def sil(kimlik):
     return True
 
 
+def biten_temizle(saat=BITEN_SAAT):
+    """İşi biteli `saat` saatten fazla olan, kilitli olmayan ajanları ajan listesinden kaldırır = arşive alır
+    (kayıtlar, çıktı dosyaları ve Claude oturum kayıtları yerinde kalır; --oturum ile sürdürülebilir, arşivden
+    geri getirilebilir). Çalışan ajana (herhangi bir çalışması bitmemiş) dokunulmaz. Dönüş: arşive alınan sayısı."""
+    liste = liste_al()
+    sinir, n = time.time() - saat * 3600, 0
+    for calismalar in _gruplar(liste).values():
+        if any(x.get("arsiv") or x.get("kilitli") or x.get("bitis") is None for x in calismalar): continue
+        if max(_son_zaman(x) for x in calismalar) >= sinir: continue
+        for x in calismalar: x["arsiv"] = int(time.time())
+        n += 1
+    if n: _kaydet(liste)
+    return n
+
+
+def arsiv_temizle(gun=SIL_GUN):
+    """Arşive alınalı `gun` günden fazla olan ve o süre içinde açılmamış/sürdürülmemiş/kilitlenmemiş ajanları siler:
+    kalıcı değil, sil() gibi çıktı dosyaları ~/.Trash'e, kayıtlar ajan-silinen.json'a taşınır; Claude oturum kaydına
+    (jsonl) dokunulmaz. Kilitli ve çalışan ajan asla silinmez. Dönüş: silinen ajan sayısı."""
+    liste = liste_al()
+    sinir, n = time.time() - gun * 86400, 0
+    for calismalar in _gruplar(liste).values():
+        if any(x.get("kilitli") or x.get("bitis") is None or not x.get("arsiv") for x in calismalar): continue
+        if max(max(int(x.get("arsiv") or 0), int(x.get("son_acilis") or 0)) for x in calismalar) >= sinir: continue
+        if sil(calismalar[-1]["id"]): n += 1
+    return n
+
+
 def otomatik_arsivle(gun=ARSIV_GUN):
     """ARSIV_GUN günden uzun kullanılmamış, adı kullanıcıca verilmemiş, çalışmayan ajanları arşive alır.
     Dönüş: arşive alınan ajan (oturum) sayısı."""
     liste = liste_al()
     sinir, n = time.time() - gun * 86400, 0
     for calismalar in _gruplar(liste).values():
-        if any(x.get("arsiv") or x.get("ad_verildi") or x.get("bitis") is None for x in calismalar): continue
+        if any(x.get("arsiv") or x.get("kilitli") or x.get("ad_verildi") or x.get("bitis") is None for x in calismalar): continue
         if max(_son_zaman(x) for x in calismalar) >= sinir: continue
         for x in calismalar: x["arsiv"] = int(time.time())
         n += 1
