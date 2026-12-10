@@ -10,7 +10,7 @@ let PASAM: URL = {
     if let k = ProcessInfo.processInfo.environment["PASAM_KOK"], !k.isEmpty { return URL(fileURLWithPath: k) }
     return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Pasam")
 }()
-let PENCERE = CGSize(width: 210, height: 252)
+let PENCERE = CGSize(width: 240, height: 262)
 let SOHBET = CGSize(width: 330, height: 400)
 
 enum Mod { case pencere, centik }
