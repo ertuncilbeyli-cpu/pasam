@@ -1089,13 +1089,13 @@ final class OturumOkuyucu: @unchecked Sendable {
     }
 
     /// Paşam'ın kendi başlattığı, hâlâ çalışan ajanlar (ajan-gecmisi.json: bitişi yok, süreci canlı)
-    func pasamAjanlari() -> Int {
+    func pasamAjanlari() -> [String] {
         let u = PASAM.appendingPathComponent("servis/ajan-gecmisi.json")
-        guard let d = try? Data(contentsOf: u), let l = (try? JSONSerialization.jsonObject(with: d)) as? [[String: Any]] else { return 0 }
+        guard let d = try? Data(contentsOf: u), let l = (try? JSONSerialization.jsonObject(with: d)) as? [[String: Any]] else { return [] }
         return l.filter { a in
             guard a["bitis"] == nil || a["bitis"] is NSNull, let pid = (a["pid"] as? NSNumber)?.int32Value, pid > 0 else { return false }
             return kill(pid, 0) == 0
-        }.count
+        }.map { ($0["konu"] as? String) ?? ($0["ad"] as? String) ?? "Ajan" }
     }
 }
 
@@ -1114,6 +1114,7 @@ final class OturumOkuyucu: @unchecked Sendable {
     lazy var gezgin = Gezgin()
     // o an çalışan her Claude ajanı için bir misafir robot (kendi renginde), Paşam gezerken onunla takılır
     var misafirler: [Gezgin] = []
+    var ajanAdlari: [String] = []   // çalışan ajanların adları: misafir robotların başında "… ajanı" yazar
     var calisanAjan = 0
     var canliEtkinlik: NSObjectProtocol?
     var sonMisafirCikis = -100.0
@@ -1146,7 +1147,10 @@ final class OturumOkuyucu: @unchecked Sendable {
         } else if disarida.count > hedef, let g = disarida.last {
             g.eveDon(ekranNoktasi: kafaNoktasi()) {}
         }
-        for g in misafirler { g.tick(simdi, seviye: 0) }
+        for (i, g) in misafirler.enumerated() {
+            g.adYaz(i < ajanAdlari.count ? ajanAdlari[i] : "")
+            g.tick(simdi, seviye: 0)
+        }
     }
     var okunmamis: [String] = []          // okunmamış Claude oturumlarının başlıkları
     var okunmamisAnahtar: [String: String] = [:]   // "oturum:cevapZamanı" -> başlık
@@ -1247,10 +1251,12 @@ final class OturumOkuyucu: @unchecked Sendable {
                         // çalışan ajanlar: turu açık Claude oturumları + Paşam'ın kendi ajanları
                         let simdiMs = Date().timeIntervalSince1970 * 1000
                         func ms(_ o: [String: Any], _ k: String) -> Double { (o[k] as? NSNumber)?.doubleValue ?? 0 }
-                        self.calisanAjan = pasamAjan + kayitlar.filter { o in
+                        let acikOturumlar = kayitlar.filter { o in
                             (o["isArchived"] as? Bool) != true && ms(o, "turnOpenAt") > ms(o, "lastTurnEdgeAt")
                                 && simdiMs - ms(o, "turnOpenAt") < 12 * 3600 * 1000
-                        }.count
+                        }
+                        self.ajanAdlari = pasamAjan + acikOturumlar.map { ($0["title"] as? String) ?? "Claude" }
+                        self.calisanAjan = self.ajanAdlari.count
                         if !yeni.isEmpty && self.okunmamis.isEmpty { self.sonUyari = -1000 }   // yeni geldi: hemen uyar
                         self.okunmamis = yeni
                         let yazi = yeni.isEmpty ? "" : "Okunmamış: " + yeni.prefix(2).joined(separator: ", ") + (yeni.count > 2 ? " +\(yeni.count - 2)" : "")

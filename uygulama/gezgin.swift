@@ -71,6 +71,8 @@ func yumusat(_ p: Double) -> Double { 1 - pow(1 - p, 3) }
     var zorlaMasa: Int?
     var sarsinti: CGFloat = 0
     var sonEkran: NSScreen?
+    var etiket: SCNNode?
+    var etiketYazi = ""
     var misafir = false   // ajan robotu: masaüstü skeci ve uyarı yapmaz
 
     /// okunmamış Claude mesajı: dışarı çıkıp ekrana "tık tık tık" vurur
@@ -687,3 +689,38 @@ func yumusat(_ p: Double) -> Double { 1 - pow(1 - p, 3) }
         return nil
     }
 }
+
+// MARK: ajan adı etiketi (misafir robotun başında "<ad> ajanı")
+extension Gezgin {
+    func adYaz(_ ad: String) {
+        var temiz = ad.trimmingCharacters(in: .whitespacesAndNewlines)
+        if temiz.count > 28 { temiz = String(temiz.prefix(27)) + "…" }
+        let yazi = temiz.isEmpty ? "" : (temiz.lowercased().hasSuffix("ajanı") ? temiz : temiz + " ajanı")
+        if yazi == etiketYazi { return }
+        etiketYazi = yazi
+        etiket?.removeFromParentNode(); etiket = nil
+        if yazi.isEmpty { return }
+        let font = NSFont.systemFont(ofSize: 26, weight: .semibold)
+        let oz: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.white]
+        let boy = (yazi as NSString).size(withAttributes: oz)
+        let w = ceil(boy.width) + 28, h = ceil(boy.height) + 12
+        let resim = NSImage(size: NSSize(width: w, height: h), flipped: false) { r in
+            NSColor(white: 0, alpha: 0.6).setFill()
+            NSBezierPath(roundedRect: r, xRadius: h / 2, yRadius: h / 2).fill()
+            (yazi as NSString).draw(at: NSPoint(x: 14, y: 6), withAttributes: oz)
+            return true
+        }
+        let yukseklik: CGFloat = 0.8   // robot biriminde (kok S ile ölçeklenir): ekranda ≈15 nokta
+        let duz = SCNPlane(width: yukseklik * w / h, height: yukseklik)
+        let mat = SCNMaterial(); mat.diffuse.contents = resim; mat.lightingModel = .constant
+        mat.isDoubleSided = true; mat.readsFromDepthBuffer = false
+        duz.materials = [mat]
+        let n = SCNNode(geometry: duz)
+        n.position = SCNVector3(0, 4.3, 0)
+        n.renderingOrder = 100
+        n.constraints = [SCNBillboardConstraint()]
+        kok.addChildNode(n)
+        etiket = n
+    }
+}
+
