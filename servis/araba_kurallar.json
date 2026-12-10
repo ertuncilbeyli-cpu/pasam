@@ -1,0 +1,241 @@
+{
+ "_aciklama": "araba.py bakım aralıkları. km/ay: hangisi önce dolarsa. durum: dogrulandi = resmi kaynakta görüldü; kontrol_edilmeli = resmi kaynakta kesin değil, servisle teyit et. 'Ağır kullanım' (tozlu yol, römork, kısa soğuk yolculuklar, uzun rölanti) aralıkları kısaltır: bkz. kılavuz s.196.",
+ "_kaynaklar": {
+  "kilavuz": "Jeep Renegade Owner's Handbook, Avrupa, 603.85.234 EN, 08.2020 (MY2021) — https://aftersales.fiat.com/eLumData/EN/57/609_RENEGADE/57_609_RENEGADE_603.85.234_EN_01_08.20_L_LG/57_609_RENEGADE_603.85.234_EN_01_08.20_L_LG.pdf (bakım tablosu s.197-199, sıvılar s.234-242). Türkçe kılavuz ve Jeep Türkiye beyanı doğrulanamadı.",
+  "tuvturk": "https://www.tuvturk.com.tr/hizmetlerimiz/muayene-hizmetleri/periyodik-arac-muayenesi",
+  "gib_mtv": "https://www.gib.gov.tr/vergi-konulari/1_bireysel/4_motorlu_tasitlar_vergisi_mtv_ve_trafik_idari_para_cezalari_tpc/4",
+  "dogrulama_tarihi": "2026-12-11"
+ },
+ "arac": {
+  "ad": "Örnek: Jeep Renegade 1.0 Turbo (FireFly 1.0 T-GDI, 120 hp, benzin) — kendi aracına göre düzenle"
+ },
+ "esikler": {
+  "gun": 30,
+  "km": 1000
+ },
+ "kalemler": {
+  "periyodik_bakim": {
+   "ad": "Periyodik bakım (servis)",
+   "km": 15000,
+   "ay": 12,
+   "durum": "dogrulandi",
+   "diger_adlar": [
+    "bakim",
+    "servis",
+    "servis bakimi",
+    "periyodik bakim",
+    "genel bakim"
+   ],
+   "kaynak": [
+    "kilavuz s.197: benzinli için 15.000 km / 1 yıl planı (20.000 km planı dizel içindir)"
+   ]
+  },
+  "yag": {
+   "ad": "Motor yağı + yağ filtresi",
+   "km": 15000,
+   "ay": 12,
+   "durum": "kontrol_edilmeli",
+   "diger_adlar": [
+    "yağ",
+    "yag filtre",
+    "yağ+filtre",
+    "yag+filtre",
+    "yağ filtresi",
+    "motor yağı",
+    "yag degisimi"
+   ],
+   "not": "1 yıl sınırı kesin (kılavuz not 6). Km: kılavuz göstergedeki 'yağ değişimi' uyarısına bırakıyor; 15.000 km periyodik bakım adımıdır. Yağ: E6D-Final motorda SAE 0W-20 ACEA C5 (FCA 9.55535-DM1), E6D'de SAE 0W-30 ACEA C2 (9.55535-GS1); filtreyle 3,3 L — hangisi olduğu servis kaydından/yağ etiketinden kontrol edilmeli.",
+   "kaynak": [
+    "kilavuz s.198-199 (not 6), s.234, s.239"
+   ]
+  },
+  "hava_filtresi": {
+   "ad": "Hava filtresi",
+   "km": 30000,
+   "ay": 24,
+   "durum": "dogrulandi",
+   "diger_adlar": [
+    "hava filtresi",
+    "hava"
+   ],
+   "not": "Tozlu bölgede 15.000 km.",
+   "kaynak": [
+    "kilavuz s.199 (not 9)"
+   ]
+  },
+  "polen_filtresi": {
+   "ad": "Polen (kabin) filtresi",
+   "km": 30000,
+   "ay": 24,
+   "durum": "dogrulandi",
+   "diger_adlar": [
+    "polen filtresi",
+    "polen",
+    "kabin filtresi",
+    "klima filtresi"
+   ],
+   "not": "15.000 km / 1 yıl önerilen, 30.000 km / 2 yıl zorunlu; tozlu bölgede 15.000 km.",
+   "kaynak": [
+    "kilavuz s.199"
+   ]
+  },
+  "buji": {
+   "ad": "Bujiler",
+   "km": 60000,
+   "ay": 48,
+   "durum": "dogrulandi",
+   "diger_adlar": [
+    "bujiler"
+   ],
+   "not": "Motora sertifikalı aynı tip buji.",
+   "kaynak": [
+    "kilavuz s.198 (not 8)"
+   ]
+  },
+  "fren_hidroligi": {
+   "ad": "Fren hidroliği",
+   "km": 75000,
+   "ay": 24,
+   "durum": "dogrulandi",
+   "diger_adlar": [
+    "fren hidroliği",
+    "fren yağı",
+    "hidrolik"
+   ],
+   "not": "DOT 4 (FCA 9.55597).",
+   "kaynak": [
+    "kilavuz s.199 (not 10)"
+   ]
+  },
+  "triger": {
+   "ad": "Triger (eksantrik zinciri)",
+   "durum": "kontrol_edilmeli",
+   "diger_adlar": [
+    "triger kayışı",
+    "triger zinciri",
+    "eksantrik",
+    "zincir"
+   ],
+   "not": "Kılavuzda 1.0 motor için planlı triger değişimi yok (kayış kalemi yalnız 1.4 MultiAir için). FireFly 1.0'da zincir olduğu ikincil kaynaklarda geçiyor; servisle teyit et. Sabit aralık konmadı.",
+   "kaynak": [
+    "kilavuz s.198-199 (dolaylı)",
+    "ikincil: sicurauto.it, storicotagliandi.it"
+   ]
+  },
+  "yardimci_kayis": {
+   "ad": "Yardımcı (V) kayış",
+   "km": 120000,
+   "ay": 72,
+   "durum": "dogrulandi",
+   "diger_adlar": [
+    "kayış",
+    "kayis",
+    "v kayış",
+    "alternatör kayışı",
+    "yardımcı kayış"
+   ],
+   "not": "60.000 km / 4 yılda görsel kontrol; ağır kullanımda değişim 60.000 km / 4 yıl.",
+   "kaynak": [
+    "kilavuz s.198-199 (not 3)"
+   ]
+  },
+  "lastik": {
+   "ad": "Lastik",
+   "durum": "dogrulandi",
+   "diger_adlar": [
+    "lastikler",
+    "kış lastiği",
+    "yaz lastiği",
+    "rot balans"
+   ],
+   "not": "Resmi değişim aralığı yok; her 1.000 km'de ve bakımda basınç/durum kontrolü.",
+   "kaynak": [
+    "kilavuz s.195, s.214"
+   ]
+  },
+  "aku": {
+   "ad": "Akü",
+   "durum": "dogrulandi",
+   "diger_adlar": [
+    "akü",
+    "aku degisimi"
+   ],
+   "not": "Resmi değişim aralığı yok; her bakımda şarj kontrolü.",
+   "kaynak": [
+    "kilavuz s.195, s.199"
+   ]
+  },
+  "muayene": {
+   "ad": "Araç muayenesi (TÜVTÜRK)",
+   "tip": "muayene",
+   "ilk_ay": 36,
+   "ay": 24,
+   "durum": "dogrulandi",
+   "diger_adlar": [
+    "tüvtürk",
+    "tuvturk",
+    "araç muayenesi"
+   ],
+   "not": "Hususi otomobil: ilk muayene 3 yaşında, sonra 2 yılda bir.",
+   "kaynak": [
+    "tuvturk"
+   ]
+  },
+  "sigorta": {
+   "ad": "Zorunlu trafik sigortası",
+   "tip": "police",
+   "ay": 12,
+   "durum": "dogrulandi",
+   "diger_adlar": [
+    "trafik sigortası",
+    "trafik sigortasi",
+    "zorunlu sigorta"
+   ],
+   "not": "Süre poliçedeki bitiş tarihidir (--bitis); verilmezse başlangıç + 1 yıl sayılır (uygulamadaki yıllık poliçe).",
+   "kaynak": [
+    "2918 sayılı KTK; Karayolları Motorlu Araçlar Zorunlu Mali Sorumluluk Sigortası Genel Şartları (RG 14.05.2015/29355) A.7"
+   ]
+  },
+  "kasko": {
+   "ad": "Kasko",
+   "tip": "police",
+   "ay": 12,
+   "durum": "dogrulandi",
+   "diger_adlar": [
+    "kasko sigortası"
+   ],
+   "not": "İsteğe bağlı; süre poliçedeki bitiş tarihidir (--bitis), verilmezse + 1 yıl.",
+   "kaynak": [
+    "poliçe"
+   ]
+  },
+  "mtv": {
+   "ad": "Motorlu Taşıtlar Vergisi (MTV)",
+   "tip": "mtv",
+   "durum": "dogrulandi",
+   "diger_adlar": [
+    "motorlu taşıtlar vergisi",
+    "vergi"
+   ],
+   "not": "Ocak ve Temmuz aylarında iki eşit taksit; ay sonu (31 Ocak / 31 Temmuz) son gün sayılır, tatile denk gelirse sonraki iş günü.",
+   "kaynak": [
+    "gib_mtv"
+   ]
+  },
+  "diger": {
+   "ad": "Diğer",
+   "durum": "dogrulandi",
+   "diger_adlar": [
+    "başka",
+    "masraf",
+    "tamir",
+    "onarım",
+    "yıkama",
+    "otopark",
+    "ceza"
+   ],
+   "not": "Sabit aralık yok; gerekirse --sonraki-tarih/--sonraki-km ver.",
+   "kaynak": []
+  }
+ }
+}

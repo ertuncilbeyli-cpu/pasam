@@ -21,6 +21,9 @@ AuthKey_*
 # --- Kullanıcı verisi (sohbet, notlar, medya, kayıtlar)
 servis/*.json
 !servis/okunus.json
+!servis/araba_kurallar.json
+servis/araba.json
+servis/.*.kilit
 servis/projeler.md
 servis/log.txt
 servis/*.log

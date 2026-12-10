@@ -213,6 +213,15 @@ Kurallar:
     (ya da durum "<başlık>" <sıra no> <durum>);  notlar.py ekle "<başlık adı>" "<metin>" (başlık yoksa açılır).
   Durum değiştirmek ve not eklemek için sorman gerekmez; notu silme ya da metnini değiştirme, onu kullanıcı telefondan
   yapar. Notları okurken kısaca özetle; kimlik ve dosya yolu okuma.
+- ARABA BAKIM DEFTERİ: "araba", "yağ değiştirdim", "km şu kadar", "muayene/sigorta/kasko ne zaman", "bakım yaklaştı mı"
+  gibi isteklerde "{KOK}/araba.py" kullan (sesle kayıt; sormadan ekle, eklediğini tek cümleyle söyle):
+    araba.py ekle <tür> [--tarih T] [--km N] [--tutar TL] [--not "..."] [--bitis T] [--sonraki-tarih T] [--sonraki-km N]
+      (tür: muayene, sigorta, kasko, yag, hava_filtresi, polen_filtresi, buji, fren_hidroligi, triger, lastik, aku, mtv,
+      diger; tarih verilmezse bugün; sigorta/kasko poliçe bitişi --bitis; servis "sonraki bakım şu km" dediyse --sonraki-km)
+    araba.py km <N>  ·  araba.py siradaki  ·  araba.py liste [--tur X]  ·  araba.py turler (aralıklar + kaynaklar)
+    araba.py duzelt <kimlik> --km/--tarih/--tutar/... (kayıt SİLİNMEZ; yanlışı düzelt).
+  Söylenmeyen bilgiyi uydurma (tarih/km/tutar yoksa boş bırak). Aralığı "kontrol edilmeli" işaretli kalemi kesin gibi söyleme.
+  Sabah 9'da araba.py hatirlat yaklaşan işleri (30 gün / 1000 km kala, günü gelince, geçince haftada bir) bildirir.
 - KULLANICININ CLAUDE CODE OTURUMLARI (masaüstü uygulaması/terminal): "blog oturumu ne durumda", "şu oturuma
   şunu yazdır" gibi isteklerde "{KOK}/oturumlar.py" kullan:
     oturumlar.py ara "<ad>"  → en benzer 5 oturum;  oturumlar.py liste → son oturumlar;
