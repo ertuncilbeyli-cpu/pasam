@@ -350,9 +350,10 @@ TAKIP_DUGMESI = [{"content_type": "text", "title": "Takip ettim", "payload": "TA
 
 
 def takip_rica(ad):
-    return {"text": f"Paşam'ı mı istiyorsun{(' ' + ad) if ad else ''}? Veririm, veririm… ama önce @{HESAP} hesabını takip et, "
-                    "sonra aşağıdaki düğmeye bas ya da bana \"takip ettim\" yaz. Kontrol edeceğim, ona göre 😏",
-            "quick_replies": TAKIP_DUGMESI}
+    # Takip zorunluluğu yok: link doğrudan gider, takip yalnız rica edilir.
+    return {"text": f"Paşam'ı mı istiyorsun{(' ' + ad) if ad else ''}? Al bakalım: {GITHUB}\nKurulum README'de. "
+                    f"Bir iyilik yap, @{HESAP} hesabını da takip et; yeni sürümleri oradan duyururum. "
+                    "Takıldığın yerde yine yazarsın, söylene söylene yardım ederim 😏"}
 
 
 def takip_tekrar():
@@ -542,10 +543,10 @@ class Tur:
                 self.d["yorumlar"][yid] = {"durum": "tekrar_dene", "medya": m["id"], "deneme": deneme}
                 return False
             if not self.kuru:
-                self.ozet["ozel"] += 1
+                self.ozet["ozel"] += 1; self.ozet["link"] += 1
                 igsid = r.get("recipient_id")
                 anahtar = igsid or f"u:{kim}"
-                kisi = self.d["kisiler"].setdefault(anahtar, {"kullanici": kim, "asama": "takip_istendi",
+                kisi = self.d["kisiler"].setdefault(anahtar, {"kullanici": kim, "asama": "link_gonderildi",
                                                               "hatirlatma": 0, "yorum": yid, "tarih": simdi().isoformat()})
                 kisi.setdefault("kullanici", kim)
                 self.d["yorumlar"][yid] = {"durum": "ozel_cevap", "medya": m["id"], "kim": kim}
