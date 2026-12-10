@@ -31,6 +31,8 @@ GUNLUK = KOK / "instagram_gunluk.log"
 KILIT = KOK / ".instagram_otomasyon.lock"
 KURU_GOR = KOK / "instagram_kuru_gorulen.json"  # kuru modda bir kez değerlendirilenler (LLM tekrar çağrılmasın)
 SURUM = "v21.0"
+KONUSMA_SAYFA = 2   # konuşma listesi sayfa boyu (büyük limit, takılı bir konuşmada Meta'yı zaman aşımına sokuyor)
+KONUSMA_SURE = 20   # konuşma başına zaman aşımı (sn)
 GITHUB = "https://github.com/ertuncilbeyli-cpu/pasam"
 HESAP = os.environ.get("IG_HESAP", "pasam.ai")  # Instagram kullanıcı adı (kendi hesabını ver)
 CLAUDE = "/usr/local/bin/claude"
@@ -137,7 +139,7 @@ class Graph:
         self.sayfa = g["IG_PAGE_ID"]
         self.kullanim = 0  # X-App-Usage / X-Business-Use-Case-Usage içindeki en yüksek yüzde
 
-    def _istek(self, yol, params=None, govde=None):
+    def _istek(self, yol, params=None, govde=None, sure=30, deneme_sayisi=3):
         p = dict(params or {})
         p["access_token"] = self.tok
         url = f"https://graph.facebook.com/{SURUM}/{yol}?" + urllib.parse.urlencode(p)
@@ -147,9 +149,9 @@ class Graph:
             veri = json.dumps(govde).encode()
             basliklar["Content-Type"] = "application/json"
         istek = urllib.request.Request(url, data=veri, headers=basliklar, method="POST" if govde is not None else "GET")
-        for deneme in range(3):
+        for deneme in range(deneme_sayisi):
             try:
-                with urllib.request.urlopen(istek, timeout=30) as r:
+                with urllib.request.urlopen(istek, timeout=sure) as r:
                     self._kullanim_oku(r.headers)
                     return json.load(r)
             except urllib.error.HTTPError as e:
@@ -161,11 +163,11 @@ class Graph:
                 kod = hata.get("code")
                 if kod in (4, 17, 32, 613) or e.code == 429:  # hız sınırı: bu turu bırak
                     raise HizSiniri(maskele(hata.get("message", "hız sınırı")))
-                if e.code >= 500 and deneme < 2:
+                if e.code >= 500 and deneme < deneme_sayisi - 1:
                     time.sleep(3 * (deneme + 1)); continue
                 raise ApiHatasi(e.code, kod, hata.get("error_subcode"), maskele(hata.get("message", "")))
             except (urllib.error.URLError, TimeoutError) as e:
-                if deneme < 2:
+                if deneme < deneme_sayisi - 1:
                     time.sleep(3 * (deneme + 1)); continue
                 raise ApiHatasi(0, None, None, maskele(str(e)))
 
@@ -185,6 +187,10 @@ class Graph:
 
     def get(self, yol, **params):
         return self._istek(yol, params)
+
+    def get_kisa(self, yol, **params):
+        """Tek deneme, kısa zaman aşımı: takılan bir öğe bütün turu bekletmesin."""
+        return self._istek(yol, params, sure=KONUSMA_SURE, deneme_sayisi=1)
 
     def post(self, yol, govde, **params):
         return self._istek(yol, params, govde)
@@ -207,9 +213,42 @@ class Graph:
                 break
         return sonuc
 
-    def konusmalar(self):
+    def konusmalar(self, azami=25):
+        """Instagram konuşmaları, takılmaya dayanıklı.
+
+        Meta'nın toplu /conversations sorgusu gelen kutusundaki tek bir bozuk/eski konuşma yüzünden
+        bütünüyle "Timeout" verebiliyor (limit büyüdükçe). Bu yüzden: önce yalnız kimlikleri küçük
+        sayfalarla çek, sonra her konuşmanın mesajlarını ayrı ve kısa zaman aşımlı istekle al.
+        Takılan sayfa ya da konuşma atlanır ve günlüğe yazılır; elde edilenlerle tur sürer.
+        Hiç konuşma alınamazsa ve ilk sayfa da hata verdiyse ApiHatasi yükselir (eski davranış).
+        """
         alan = "id,updated_time,participants,messages.limit(15){id,from,to,message,created_time}"
-        return self.get(f"{self.sayfa}/conversations", platform="instagram", fields=alan, limit=25).get("data", [])
+        ozet, sonraki, ilk_hata = [], None, None
+        while len(ozet) < azami:
+            p = {"platform": "instagram", "fields": "id,updated_time", "limit": KONUSMA_SAYFA}
+            if sonraki:
+                p["after"] = sonraki
+            try:
+                r = self.get_kisa(f"{self.sayfa}/conversations", **p)
+            except ApiHatasi as e:
+                if not ozet:
+                    ilk_hata = e
+                gunluk(f"UYARI konuşma listesi {len(ozet)}. konuşmadan sonra takıldı, kalanı bu tur atlandı:", e)
+                break
+            ozet += r.get("data", [])
+            sayfa = r.get("paging", {})
+            sonraki = sayfa.get("cursors", {}).get("after") if sayfa.get("next") else None
+            if not sonraki or not r.get("data"):
+                break
+        if ilk_hata is not None:
+            raise ilk_hata
+        sonuc = []
+        for k in ozet[:azami]:
+            try:
+                sonuc.append(self.get_kisa(k["id"], fields=alan))
+            except ApiHatasi as e:
+                gunluk(f"UYARI konuşma {k['id'][-6:]} okunamadı, atlandı:", e)
+        return sonuc
 
     def profil(self, igsid):
         return self.get(igsid, fields="username,name,is_user_follow_business,is_business_follow_user")
