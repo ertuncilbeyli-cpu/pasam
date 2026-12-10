@@ -3,7 +3,7 @@
   oturumlar.py liste [--gun 14]            son oturumlar: kimlik, başlık, proje, son hareket, ÇALIŞIYOR mu
   oturumlar.py ara "<ad>"                  ada en çok benzeyen 5 oturum (puanlı) — "şunu mu demek istedin" için
   oturumlar.py ozet <kimlik> [--son 30]    son mesajlar (kullanıcı + Claude metinleri, araç adları) → sen özetle
-  oturumlar.py yaz <kimlik> "<mesaj>"      o oturuma mesaj yazar: oturum kaldığı yerden, kendi klasöründe devam eder.
+  oturumlar.py yaz <kimlik> "<mesaj>"      [KAPALI: ekranla yazılır] o oturuma mesaj yazar: oturum kaldığı yerden, kendi klasöründe devam eder.
                                            Ajan olarak çalışır (sayılır, bitince haber gelir). Oturum o an
                                            çalışıyorsa mesajı SIRAYA ALIR: boşa çıkınca kendiliğinden gönderir
                                            (aynı kayda iki yazar olmasın).
@@ -140,6 +140,10 @@ elif g.komut == "ozet":
     for kim, metin in olaylar[-g.son:]:
         metin = " ".join(metin.split())
         print(f"- {kim}: {metin[:700]}{'…' if len(metin) > 700 else ''}")
+
+elif g.komut == "yaz":
+    sys.exit("yaz artık kapalı: bu oturuma Claude uygulamasından ekranla yaz "
+             "(open -a Claude, ekran.sh ile bak, cliclick ile oturumu seçip mesajı yaz ve gönder).")
 
 elif g.komut in ("yaz", "_bekle"):
     f = bul(g.kimlik); b = bilgi(f)
