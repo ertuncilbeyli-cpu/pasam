@@ -1055,6 +1055,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
             <Daktilo id={item.id} metin={item.metin} style={[s.balon, s.oBalon]} />
             {!!saat && <Text style={s.saat}>{saat}</Text>}
           </View>
+          <View>
           <Pressable onPress={() => sesliOku(item)} hitSlop={10} style={s.okuDugme}
             accessibilityLabel={okunanId === item.id || canliId === item.id || bekleyenId === item.id ? 'Okumayı durdur' : 'Sesli oku'}>
             {okunanId === item.id || canliId === item.id || bekleyenId === item.id
@@ -1062,6 +1063,12 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
               : <Ikon ad="hoparlor" boyut={22} renk="#fff" />}
             {bekleyenId === item.id && <ActivityIndicator size="small" color={IKON_TURUNCU} style={StyleSheet.absoluteFill} />}
           </Pressable>
+          {/* düz metin kopyala: seçip kopyalamak yazı rengini de taşıyor, Mail'de beyaz görünüyordu */}
+          <Pressable onPress={() => { Clipboard.setStringAsync(item.metin).then(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)).catch(() => {}); }}
+            hitSlop={6} style={[s.okuDugme, { marginTop: 6, width: 36, height: 36, borderRadius: 18, alignSelf: 'flex-end' }]} accessibilityLabel="Metni kopyala">
+            <Ikon ad="kopya" boyut={17} renk="#fff" />
+          </Pressable>
+          </View>
         </View>
       );
     if (item.tur === 'medya' && item.medya)
