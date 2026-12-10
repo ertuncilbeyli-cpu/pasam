@@ -842,6 +842,14 @@ def secenek_tahmin(metin):
     return ["Evet", "Hayır"] if _EH_RE.search(son) else []
 
 
+def cevap_bekliyor_mu(metin):
+    """Cevap kullanıcıdan karşılık bekliyor mu: seçenek işareti var ya da metin bir soruyla bitiyor.
+    CarPlay buna bakıp cevap bitince yeniden dinlemeye geçer (soru yoksa beklemeye döner)."""
+    if secenekleri_ayikla(metin or ""):
+        return True
+    return secenek_temizle(metin or "").strip().rstrip(" \"'”’)*_~").endswith("?")
+
+
 def secenek_ayarla(liste):
     global son_secenekler
     if not liste and not son_secenekler:
@@ -1634,7 +1642,7 @@ class Beyin:
             return
         # ses kuyruğu boş: telefondaki "ses üretiliyor" göstergesi (turuncu durdur + halka) kesin kapansın
         if self.arka is None: telefona_gonder(tip="ses_uretim", metin=None)
-        self._gonder(tip="bitti")
+        self._gonder(tip="bitti", cevap_bekleniyor=bool(not hata and cevap_bekliyor_mu(tam)))
         self._durum("bekliyor")
         return (f"Hata: {hata[:300]}" if hata and not tam.strip() else secenek_temizle(tam).strip())
 

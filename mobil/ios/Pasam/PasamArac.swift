@@ -206,6 +206,10 @@ final class PasamArac: NSObject {
       guard let b64 = m["veri"] as? String, let veri = Data(base64Encoded: b64) else { return }
       sesKuyrugu.append(veri)
       if calici == nil { siradakiniCal() }
+    case "bitti":
+      // servis cevabın karşılık bekleyip beklemediğini söyler (soru / seçenek): bekliyorsa cevap bitince dinle,
+      // beklemiyorsa "Konuş" düğmesine dön. Alan yoksa (eski servis) eski davranış: dinle.
+      if let bekleniyor = m["cevap_bekleniyor"] as? Bool, !bekleniyor { sonrakiTurDinle = false }
     case "sohbetler":
       sohbetler = m["liste"] as? [[String: Any]] ?? []
       sohbetlerDegisti?()
