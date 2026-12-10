@@ -12,6 +12,27 @@ import Darwin
 let kilit = open(NSTemporaryDirectory() + "pasam-el-imleci.lock", O_CREAT | O_RDWR, 0o644)
 if kilit < 0 || flock(kilit, LOCK_EX | LOCK_NB) != 0 { exit(0) }
 
+// Sistem imlecini gizleme: arka plan süreci CGDisplayHideCursor'ı ancak bu özel bağlantı özelliğiyle kullanabilir.
+// Gizleme tutmazsa (CGCursorIsVisible) el imlecin altına kayar, parmak ucu imlecin ucunu gösterir; üst üste binmez.
+// İmleç el kaybolunca, SIGTERM/SIGINT/SIGHUP'ta ve çıkışta MUTLAKA geri gösterilir (süreç ölse de WindowServer
+// bağlantıyla birlikte gizlemeyi bırakır).
+typealias CGSBaglanti = Int32
+@_silgen_name("_CGSDefaultConnection") func _CGSDefaultConnection() -> CGSBaglanti
+@_silgen_name("CGSSetConnectionProperty")
+func CGSSetConnectionProperty(_ c: CGSBaglanti, _ hedef: CGSBaglanti, _ anahtar: CFString, _ deger: CFTypeRef) -> CGError
+@_silgen_name("CGCursorIsVisible") func CGCursorIsVisible() -> Bool
+
+var imlecGizli = false
+func imleciGizle() -> Bool {
+    if !imlecGizli { CGDisplayHideCursor(CGMainDisplayID()); imlecGizli = true }
+    return !CGCursorIsVisible()
+}
+func imleciGoster() {
+    if imlecGizli { CGDisplayShowCursor(CGMainDisplayID()); imlecGizli = false }
+}
+atexit { imleciGoster() }
+for sg in [SIGTERM, SIGINT, SIGHUP, SIGQUIT] { signal(sg) { _ in imleciGoster(); exit(0) } }
+
 let PENCERE: CGFloat = 120
 let UC = CGPoint(x: 34, y: 30)          // parmak ucu (pencere içinde, üstten) = imlecin sıcak noktası
 let KALMA = 2.0                          // son eylemden sonra görünür kalma süresi (sn)
@@ -98,6 +119,7 @@ final class ElGorunum: NSView {
     var zamanlayici: Timer?
     var sonSinyal = 0.0, acilis = 0.0, tik = -10.0, yaz = -10.0, sonKonum = CGPoint(x: -1, y: -1)
     var cikis: DispatchWorkItem?
+    var kaydir = CGPoint.zero            // imleç gizlenemezse: el imlecin altına iner, parmak ucu imlecin ucunu gösterir
 
     init() {
         panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: PENCERE, height: PENCERE),
@@ -115,14 +137,26 @@ final class ElGorunum: NSView {
     var simdi: Double { CACurrentMediaTime() }
 
     func sinyal(_ tur: String) {
-        if tur == "gizle" { zamanlayici?.invalidate(); zamanlayici = nil; panel.orderOut(nil); return }
+        if tur == "gizle" { kapat(); return }
         let t = simdi
-        if zamanlayici == nil { acilis = t; konumla(zorla: true); panel.orderFrontRegardless(); baslat() }
+        if zamanlayici == nil {
+            acilis = t
+            kaydir = imleciGizle() ? .zero : CGPoint(x: -1, y: -21)
+            konumla(zorla: true); panel.orderFrontRegardless(); baslat()
+        } else if imlecGizli && CGCursorIsVisible() {
+            // macOS imleci kendiliğinden geri getirdiyse yeniden gizle
+            CGDisplayShowCursor(CGMainDisplayID()); imlecGizli = false
+            kaydir = imleciGizle() ? .zero : CGPoint(x: -1, y: -21)
+        }
         sonSinyal = t
         if tur == "tik" { tik = t } else if tur == "yaz" { yaz = t }
         cikis?.cancel()
         let w = DispatchWorkItem { exit(0) }   // uzun süre sinyal yoksa kapan
         cikis = w; DispatchQueue.main.asyncAfter(deadline: .now() + 1800, execute: w)
+    }
+
+    func kapat() {
+        zamanlayici?.invalidate(); zamanlayici = nil; panel.orderOut(nil); imleciGoster()
     }
 
     func baslat() {
@@ -131,9 +165,10 @@ final class ElGorunum: NSView {
     }
 
     func konumla(zorla: Bool = false) {
-        let m = NSEvent.mouseLocation
+        var m = NSEvent.mouseLocation
         if !zorla && m == sonKonum { return }
         sonKonum = m
+        m.x += kaydir.x; m.y += kaydir.y
         panel.setFrameOrigin(NSPoint(x: (m.x - UC.x).rounded(), y: (m.y - (PENCERE - UC.y)).rounded()))
     }
 
@@ -141,9 +176,8 @@ final class ElGorunum: NSView {
         let t = simdi
         konumla()
         let a = t - acilis, gecen = t - sonSinyal
-        if gecen > KALMA + 0.3 {
-            zamanlayici?.invalidate(); zamanlayici = nil; panel.orderOut(nil); return
-        }
+        if gecen > KALMA + 0.3 { kapat(); return }
+        if gecen > KALMA { imleciGoster() }   // el solmaya başlarken gerçek imleç geri gelsin
         // açılış: hafif zıplayarak büyür; kapanış: solar
         let ac = min(1, a / 0.22), c = 1.70158   // easeOutBack
         gorunum.olcek = 0.55 + 0.45 * (1 + (c + 1) * pow(ac - 1, 3) + c * pow(ac - 1, 2))
@@ -160,6 +194,9 @@ final class ElGorunum: NSView {
 
 let app = NSApplication.shared
 app.setActivationPolicy(.prohibited)
+// bağlantı NSApplication ile kurulur: özellik ondan SONRA ayarlanmalı, yoksa gizleme tutmaz
+let baglanti = _CGSDefaultConnection()
+_ = CGSSetConnectionProperty(baglanti, baglanti, "SetsCursorInBackground" as CFString, kCFBooleanTrue)
 let el = MainActor.assumeIsolated { El() }
 let merkez = CFNotificationCenterGetDarwinNotifyCenter()
 for tur in ["goster", "tik", "yaz", "gizle"] {
