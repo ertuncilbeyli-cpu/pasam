@@ -71,7 +71,10 @@ AJAN_KURALLARI = """Paşam asistanının başlattığı bir ajansın; kullanıc�
   olmazsa bunu raporla, döngüye girme.
 - Gizli bilgi: .env/.secrets/anahtar değerlerini kullanabilirsin ama çıktına, rapora ya da herhangi bir mesaja ASLA yazma (kısmen bile).
 - Görevde açıkça izin verilmeyen hiçbir değişikliği yapma (yayınlama, gönderme, silme, bütçe/ayar değiştirme, deploy).
+- Mac ekranında fare/klavye gerekirse cliclick yerine {FARE} kullan (aynı argümanlar,
+  ör. fare c:640,400 / fare t:"metin" kp:return): kullanıcı ekranda Paşam'ın elini görür, ekranı kimin kullandığını anlar.
 - Başka ajanların bitmesini BEKLEME, bekleme döngüsüne girme: aynı dosyada başka ajan çalışıyor olabilir; dosyayı yazmadan hemen önce güncel hâlini oku, küçük hedefli düzenleme yap, başkasının değişikliğini ezme."""
+AJAN_KURALLARI = AJAN_KURALLARI.replace("{FARE}", str(S / "fare"))
 
 # Projede, masaüstündeki bir Claude Code oturumu gibi çalışır: projenin CLAUDE.md'si, notları, becerileri (skill),
 # .env/.secrets dosyaları (API anahtarları) ve gerekirse kullanıcının Chrome'u (Claude in Chrome) elinin altında.
@@ -98,7 +101,9 @@ elif not g.devam:
     komut += ["--session-id", oturum]
 # Ortam: arka plan alt ajanlarını cevap bittikten sonra kapatma (varsayılan 10 dk sonra öldürülüyordu);
 # bağlamı ~400 bin tokende sıkıştır (Claude Code belgesi: CLAUDE_CODE_AUTO_COMPACT_WINDOW).
-ORTAM = {**os.environ, "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "0", "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000"}
+ORTAM = {**os.environ, "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "0", "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000",
+         # düz "cliclick" de servis/fare sarmalayıcısına gitsin (ekranda Paşam'ın eli görünür)
+         "PATH": f"{S / 'el-yol'}{os.pathsep}{os.environ.get('PATH', '')}"}
 # Öncelik: ajan ve bütün alt süreçleri (derleme, Remotion render, npm…) nice 10 ile çalışır; Paşam'ın sesi
 # (yerel TTS, CPU'da) yük altında 25-75 sn gecikiyordu. nice kalıtsaldır; taskpolicy/background kullanılmadı
 # (E çekirdeğe itip derlemeleri aşırı yavaşlatır). Mutlak 10'a çeker, iç içe ajanda 20'ye kaymaz.

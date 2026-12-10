@@ -143,7 +143,7 @@ elif g.komut == "ozet":
 
 elif g.komut == "yaz":
     sys.exit("yaz artık kapalı: bu oturuma Claude uygulamasından ekranla yaz "
-             "(open -a Claude, ekran.sh ile bak, cliclick ile oturumu seçip mesajı yaz ve gönder).")
+             "(open -a Claude, ekran.sh ile bak, servis/fare ile oturumu seçip mesajı yaz ve gönder).")
 
 elif g.komut in ("yaz", "_bekle"):
     f = bul(g.kimlik); b = bilgi(f)

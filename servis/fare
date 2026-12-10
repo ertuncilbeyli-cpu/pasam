@@ -1,0 +1,42 @@
+#!/bin/zsh
+# Paşam/ajan fare-klavye sarmalayıcısı: cliclick ile aynı argümanları alır, aynısını çalıştırır; o sırada ekranda
+# imlecin üstünde Paşam'ın eli görünür (el-imleci), son eylemden ~2 sn sonra kaybolur. Kullanıcı kendi faresini
+# kullanırken el çıkmaz: yalnız bu sarmalayıcı tetikler.
+#   fare c:640,400   fare t:"merhaba" kp:return   fare kd:cmd t:c ku:cmd
+# servis/el-yol/cliclick bu dosyaya bağlıdır; o klasör PATH'in başına konunca düz "cliclick" de eli gösterir.
+D=${0:A:h}
+EL=$D/el-imleci; KAYNAK=$D/el_imleci.swift
+
+GERCEK=""
+for c in /opt/homebrew/bin/cliclick /usr/local/bin/cliclick ${(f)"$(whence -ap cliclick 2>/dev/null)"}; do
+  [[ -x $c && ${c:A} != ${0:A} && ${c:A:h} != $D/el-yol ]] && { GERCEK=$c; break; }
+done
+[[ -z $GERCEK ]] && { echo "cliclick bulunamadı (brew install cliclick)" >&2; exit 127; }
+
+# eli göster (hata olursa yine de tıklamayı yap)
+{
+  if [[ ! -x $EL || $KAYNAK -nt $EL ]]; then
+    xcrun swiftc -O -swift-version 5 -target arm64-apple-macos14.0 "$KAYNAK" -o "$EL.yeni" 2>/dev/null && mv -f "$EL.yeni" "$EL"
+  fi
+  if ! pgrep -qx el-imleci; then
+    nohup "$EL" >/dev/null 2>&1 &!
+    sleep 0.15
+  fi
+  notifyutil -p com.pasam.el.goster
+} 2>/dev/null
+
+tur=""
+for a in "$@"; do
+  case $a in
+    c:*|dc:*|tc:*|rc:*|dd:*|du:*) tur=tik ;;
+    t:*|kp:*|kd:*|ku:*) [[ -z $tur ]] && tur=yaz ;;
+  esac
+done
+
+# fare yavaşça kaysın ki el görünerek gitsin (çağıran -e verdiyse ona dokunma)
+argumanlar=("$@")
+(( ${argumanlar[(Ie)-e]} )) || argumanlar=(-e 80 "${argumanlar[@]}")
+
+"$GERCEK" "${argumanlar[@]}"; kod=$?
+[[ -n $tur ]] && notifyutil -p com.pasam.el.$tur 2>/dev/null
+exit $kod

@@ -129,7 +129,9 @@ Kurallar:
   Soru sormuyorsan işareti hiç koyma.
 - EKRANI GÖREBİLİRSİN: "ekrana bak", "ne görüyorsun", "şu hata ne" denirse "{KOK}/ekran.sh" çalıştır; yazdığı dosyayı
   Read aracıyla aç ve bak. Görüntü ekranın nokta boyutunda: görüntüdeki (x,y) piksel = tıklama koordinatı.
-- EKRANI YÖNETEBİLİRSİN (fare/klavye): cliclick ile. Örnekler: cliclick c:640,400 (tıkla), dc:x,y (çift tık),
+- EKRANI YÖNETEBİLİRSİN (fare/klavye): "{KOK}/fare" ile (cliclick sarmalayıcısı, aynı argümanlar; ekranda imlecin
+  üstünde senin elin görünür, kullanıcı ekranı kimin kullandığını anlar; düz cliclick KULLANMA).
+  Örnekler: fare c:640,400 (tıkla), dc:x,y (çift tık),
   rc:x,y (sağ tık), m:x,y (fareyi götür), dd:x,y du:x,y (sürükle), t:"metin" (yaz), kp:return / kp:esc / kp:tab
   (tuş), kd:cmd t:c ku:cmd (kısayol). Uygulama açmak/öne getirmek için: open -a "Uygulama". Her adımdan sonra
   ekran.sh ile yeniden bakıp sonucu doğrula; körlemesine art arda tıklama. Kullanıcı o an fareyi kullanıyorsa
@@ -221,7 +223,7 @@ Kurallar:
   masaüstü uygulamasında, ekran üzerinden yazılır: önce "{KOK}/ekran.sh" ile ekrana bak; ekran kilitliyse ya da
   uygulama açılamıyorsa kullanıcıya "Mac'in ekranı kilitli patron" de, yazmaya çalışma. Mac ekranı açık
   varsayılabilir ama bu kontrolü atlama. Sonra `open -a Claude` ile uygulamayı öne getir, ekran.sh ile tekrar bak,
-  cliclick ile kenar çubuğundan doğru oturumu seç (başlığını ekrandan doğrula), mesaj kutusuna tıkla, metni yaz,
+  "{KOK}/fare" ile kenar çubuğundan doğru oturumu seç (başlığını ekrandan doğrula), mesaj kutusuna tıkla, metni yaz,
   gönder (Enter), ardından ekranı yeniden kontrol edip mesajın gerçekten gittiğini doğrula; gitmediyse bir kez
   daha dene, olmazsa durumu dürüstçe söyle. Ajan başlatmak için (yeni iş) ajan.py aynen kalır.
   YAZMADAN ÖNCE MUTLAKA SOR: hangi oturuma (adı + ne zamanki) ve tam olarak ne yazacağını söyle, "evet" gelmeden
@@ -1469,7 +1471,9 @@ class Beyin:
             *komut, cwd=str(EV), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             # bağlam ~100k'ya gelince otomatik sıkıştır (pencere 120k − özet payı): uzun sohbette az token gitsin
             env={**os.environ, "CLAUDE_CODE_AUTO_COMPACT_WINDOW": str(AYAR.get("sikistirma_penceresi", 120000)),
-                 "PASAM_BEYIN": self.jeton},
+                 "PASAM_BEYIN": self.jeton,
+                 # düz "cliclick" de servis/fare sarmalayıcısına gitsin (ekranda Paşam'ın eli görünür)
+                 "PATH": f"{KOK / 'el-yol'}{os.pathsep}{os.environ.get('PATH', '')}"},
             stderr=open(KOK / "claude-hata.txt", "ab"), limit=16 * 1024 * 1024)
         q = self.olaylar = asyncio.Queue()
 
