@@ -1273,6 +1273,10 @@ final class OturumOkuyucu: @unchecked Sendable {
         m.centikYuksekligi = centik().height
 
         ana = panelYap(hedef())
+        ana.hasShadow = false
+        ana.contentView?.wantsLayer = true
+        ana.contentView?.layer?.borderWidth = 0
+        ana.invalidateShadow()
         let kap = IzleyenKap(frame: ana.contentView!.bounds)
         kap.autoresizingMask = [.width, .height]
         let h = IlkTiklama(rootView: KokGorunum(m: m, robot: robot))
