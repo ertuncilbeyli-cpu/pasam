@@ -1,8 +1,12 @@
 // Paşam'ın eli: asistan ya da ajanlar ekranı fare/klavyeyle kullanırken (servis/fare sarmalayıcısı üzerinden)
 // gerçek imlecin üstünde huysuz bir el çizer; kullanıcı kimin fareyi oynattığını anlar.
 // - Tıklamayı geçiren (ignoresMouseEvents), en üstte duran küçük şeffaf bir pencere imleci izler (her ekranda, Retina dahil).
-// - Sinyaller Darwin bildirimi (notifyutil -p, CFNotificationCenterGetDarwinNotifyCenter ile dinlenir): com.pasam.el.goster | .tik | .yaz;
-//   .gizle (ekran.sh çekimden önce yollar: el görüntüdeki içeriği örtmesin). Son sinyalden ~2 sn sonra el kaybolur.
+// - Sinyaller Darwin bildirimi (notifyutil -p, CFNotificationCenterGetDarwinNotifyCenter ile dinlenir):
+//   .goster (fare komutu başladı) | .tik / .yaz / .son (komut bitti) | .cekim (ekran.sh: çekim süresince kısa gizlen,
+//   el görüntüdeki içeriği örtmesin) | .bitti (servis: Paşam'ın turu bitti, sahip beyinse) | .gizle (hemen kapan).
+// - Ekran oturumu: el komut aralarında da (bakarken, düşünürken) görünür kalır. Biter: sahip süreç (fareyi çalıştıran
+//   claude, /tmp/pasam-el-sahip) ölünce, .bitti/.gizle gelince, kullanıcı fareyi kendisi oynatınca ya da OTURUM sn
+//   komut gelmezse. Bitince com.pasam.el.kapandi yollar (Paşam.app çentikten eski hâline döner).
 // - Görünmezken zamanlayıcı yok (CPU yemez); 30 dk sinyal gelmezse süreç kendini kapatır. Tek örnek: flock kilidi.
 // Derleme: servis/fare kaynak daha yeniyse kendisi derler (xcrun swiftc -O el_imleci.swift -o el-imleci).
 // Deneme: ./el-imleci --deneme  (5 sn boyunca el görünür, ortada bir tık animasyonu)
@@ -35,7 +39,8 @@ for sg in [SIGTERM, SIGINT, SIGHUP, SIGQUIT] { signal(sg) { _ in imleciGoster();
 
 let PENCERE: CGFloat = 120
 let UC = CGPoint(x: 34, y: 30)          // parmak ucu (pencere içinde, üstten) = imlecin sıcak noktası
-let KALMA = 2.0                          // son eylemden sonra görünür kalma süresi (sn)
+let OTURUM = 120.0                       // son fare/ekran sinyalinden sonra en çok bu kadar görünür kalır (sn)
+let SOLMA = 0.3
 
 final class ElGorunum: NSView {
     var olcek: CGFloat = 1, saydamlik: CGFloat = 1, basma: CGFloat = 0, sicrama: CGFloat = 0
@@ -118,6 +123,11 @@ final class ElGorunum: NSView {
     let gorunum = ElGorunum(frame: NSRect(x: 0, y: 0, width: PENCERE, height: PENCERE))
     var zamanlayici: Timer?
     var sonSinyal = 0.0, acilis = 0.0, tik = -10.0, yaz = -10.0, sonKonum = CGPoint(x: -1, y: -1)
+    var komutBasi = -100.0, komutSonu = -100.0   // fare komutu sürüyor mu (goster … son/tik/yaz)
+    var sahip: pid_t = 0, sonSahipKontrol = 0.0
+    var bitis = -1.0                     // >=0: solarak kapanıyor (başlangıç zamanı)
+    var cekimSonu = -1.0                 // ekran.sh çekimi: bu zamana kadar gizli
+    var ciz = true
     var cikis: DispatchWorkItem?
     var kaydir = CGPoint.zero            // imleç gizlenemezse: el imlecin altına iner, parmak ucu imlecin ucunu gösterir
 
@@ -136,11 +146,20 @@ final class ElGorunum: NSView {
 
     var simdi: Double { CACurrentMediaTime() }
 
+    var acik: Bool { zamanlayici != nil }
+
     func sinyal(_ tur: String) {
-        if tur == "gizle" { kapat(); return }
         let t = simdi
-        if zamanlayici == nil {
-            acilis = t
+        switch tur {
+        case "gizle": kapat(); return
+        case "bitti": if acik { sol(t) }; return
+        case "cekim":   // ekran.sh: yalnız oturum sürüyorsa kısa gizlen, oturum da uzar
+            guard acik else { return }
+            cekimSonu = t + 0.6; sonSinyal = t; panel.orderOut(nil); return
+        default: break
+        }
+        if !acik {
+            acilis = t; bitis = -1
             kaydir = imleciGizle() ? .zero : CGPoint(x: -1, y: -21)
             konumla(zorla: true); panel.orderFrontRegardless(); baslat()
         } else if imlecGizli && CGCursorIsVisible() {
@@ -148,15 +167,28 @@ final class ElGorunum: NSView {
             CGDisplayShowCursor(CGMainDisplayID()); imlecGizli = false
             kaydir = imleciGizle() ? .zero : CGPoint(x: -1, y: -21)
         }
+        if bitis >= 0 { bitis = -1; acilis = t - 1; panel.orderFrontRegardless() }   // solarken yeni komut: geri gel
         sonSinyal = t
+        if tur == "goster" {
+            komutBasi = t
+            if let y = try? String(contentsOfFile: "/tmp/pasam-el-sahip", encoding: .utf8), let p = pid_t(y.trimmingCharacters(in: .whitespacesAndNewlines)) { sahip = p }
+        } else { komutSonu = t; sonKonum = NSEvent.mouseLocation }
         if tur == "tik" { tik = t } else if tur == "yaz" { yaz = t }
+        ciz = true
         cikis?.cancel()
         let w = DispatchWorkItem { exit(0) }   // uzun süre sinyal yoksa kapan
         cikis = w; DispatchQueue.main.asyncAfter(deadline: .now() + 1800, execute: w)
     }
 
+    /// oturumu bitir: el solar, imleç geri gelir
+    func sol(_ t: Double) { if bitis < 0 { bitis = t; imleciGoster() } }
+
     func kapat() {
+        let acikti = acik
         zamanlayici?.invalidate(); zamanlayici = nil; panel.orderOut(nil); imleciGoster()
+        bitis = -1; sahip = 0
+        if acikti { CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                                                        CFNotificationName("com.pasam.el.kapandi" as CFString), nil, nil, true) }
     }
 
     func baslat() {
@@ -172,16 +204,32 @@ final class ElGorunum: NSView {
         panel.setFrameOrigin(NSPoint(x: (m.x - UC.x).rounded(), y: (m.y - (PENCERE - UC.y)).rounded()))
     }
 
+    var komutSuruyor: Bool { komutBasi > komutSonu && simdi - komutBasi < 15 }
+
     func kare() {
         let t = simdi
+        let fare = NSEvent.mouseLocation
+        // kullanıcı fareyi kendisi oynattı (komut sürmüyorken): el çekilir, imleç ona kalır
+        if bitis < 0 && !komutSuruyor && t - komutSonu > 0.5 && t - acilis > 0.5 && fare != sonKonum && sonKonum.x >= 0
+            && CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .mouseMoved) < 0.3 {
+            sol(t)
+        }
         konumla()
-        let a = t - acilis, gecen = t - sonSinyal
-        if gecen > KALMA + 0.3 { kapat(); return }
-        if gecen > KALMA { imleciGoster() }   // el solmaya başlarken gerçek imleç geri gelsin
+        if bitis < 0 && t - sonSahipKontrol > 1 {
+            sonSahipKontrol = t
+            if sahip > 1 && kill(sahip, 0) != 0 && errno == ESRCH { sol(t) }   // fareyi kullanan ajan/claude bitti
+            if t - sonSinyal > OTURUM { sol(t) }
+        }
+        if bitis >= 0 && t - bitis > SOLMA { kapat(); return }
+        if cekimSonu >= 0 && t >= cekimSonu { cekimSonu = -1; panel.orderFrontRegardless(); ciz = true }
+        let a = t - acilis
+        let animasyon = a < 0.3 || bitis >= 0 || t - tik < 0.5 || t - yaz < 0.55
+        guard animasyon || ciz else { return }   // boşta beklerken yeniden çizme (CPU)
+        ciz = animasyon
         // açılış: hafif zıplayarak büyür; kapanış: solar
         let ac = min(1, a / 0.22), c = 1.70158   // easeOutBack
         gorunum.olcek = 0.55 + 0.45 * (1 + (c + 1) * pow(ac - 1, 3) + c * pow(ac - 1, 2))
-        gorunum.saydamlik = min(ac * 1.5, 1) * (gecen > KALMA ? max(0, 1 - (gecen - KALMA) / 0.3) : 1)
+        gorunum.saydamlik = min(ac * 1.5, 1) * (bitis >= 0 ? max(0, 1 - (t - bitis) / SOLMA) : 1)
         let tp = (t - tik) / 0.28
         gorunum.basma = (0..<1).contains(tp) ? sin(.pi * tp) : 0
         let hp = (t - tik) / 0.45
@@ -199,7 +247,7 @@ let baglanti = _CGSDefaultConnection()
 _ = CGSSetConnectionProperty(baglanti, baglanti, "SetsCursorInBackground" as CFString, kCFBooleanTrue)
 let el = MainActor.assumeIsolated { El() }
 let merkez = CFNotificationCenterGetDarwinNotifyCenter()
-for tur in ["goster", "tik", "yaz", "gizle"] {
+for tur in ["goster", "tik", "yaz", "son", "cekim", "bitti", "gizle"] {
     CFNotificationCenterAddObserver(merkez, nil, { _, _, ad, _, _ in
         guard let ad = ad?.rawValue as String? else { return }
         let tur = String(ad.split(separator: ".").last ?? "goster")

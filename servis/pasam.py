@@ -1532,6 +1532,16 @@ class Beyin:
                 return await self._sor(soru, benim)
             finally:
                 if benim == self.tur: self._islem(False)
+                self._el_birak()
+
+    def _el_birak(self):
+        """Tur bitti: ekranı bu beyin yönetiyorduysa Paşam'ın eli kaybolsun, çentik eski hâline dönsün
+        (el, servis/fare'nin yazdığı sahip claude sürecine bağlı; ajanın eliyse ajan bitince kendisi kalkar)."""
+        try:
+            sahip = int(Path("/tmp/pasam-el-sahip").read_text().strip() or 0)
+            if sahip and self.surec and sahip == self.surec.pid:
+                subprocess.Popen(["notifyutil", "-p", "com.pasam.el.bitti"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except (OSError, ValueError): pass
 
     async def _sor(self, soru, benim, tekrar=False):
         gecerli = lambda: benim == self.tur and not self.iptal_edildi

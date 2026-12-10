@@ -76,6 +76,7 @@ func durumRengi(_ d: String) -> NSColor {
     @Published var mesajlar: [Mesaj] = []
     @Published var mod: Mod = .pencere
     @Published var hover = false
+    @Published var ekranKontrol = false   // Paşam/ajan ekranı fareyle yönetiyor: çentiğe küçülür, sade kalır
     @Published var sohbetAcik = false
     @Published var okunmamisOturumlar: [OkunmamisOturum] = []   // buton çubuğunun altındaki bağlantılar
     @Published var okunmamisYazi = ""
@@ -690,7 +691,8 @@ struct CentikGorunum: View {
             UnevenRoundedRectangle(bottomLeadingRadius: m.hover ? 22 : 12, bottomTrailingRadius: m.hover ? 22 : 12)
                 .fill(Color.black)
             VStack(spacing: 0) {
-                HStack {
+                if m.ekranKontrol { Color.clear.frame(height: m.centikYuksekligi) }   // sade çentik: göz/skeç yok
+                else { HStack {
                     IzleyenGozler(renk: m.renk, uyuyor: m.durum == "baglaniyor")
                     Spacer()
                     HStack(spacing: 2) {   // mini seviye
@@ -701,8 +703,8 @@ struct CentikGorunum: View {
                     }
                 }
                 .padding(.horizontal, 12)
-                .frame(height: m.centikYuksekligi)
-                if m.hover {
+                .frame(height: m.centikYuksekligi) }
+                if m.hover && !m.ekranKontrol {
                     RobotGorunum(robot: robot).frame(height: 86)
                     Text(m.mesgul ? m.durumYazisi : "Tıkla, çıkayım")
                         .font(.system(size: 10, weight: .medium))
@@ -713,7 +715,7 @@ struct CentikGorunum: View {
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture { m.hover = false; m.mod = .pencere }
+        .onTapGesture { guard !m.ekranKontrol else { return }; m.hover = false; m.mod = .pencere }
     }
 }
 
@@ -994,6 +996,43 @@ struct AjanListesi: View {
 // MARK: - Pencereler
 final class Panel: NSPanel {
     override var canBecomeKey: Bool { true }
+    /// Uygulama .accessory (menü çubuğu yok) ve panel etkin olmayabilir: Cmd+V/C/X/A/Z menüden gelmiyor,
+    /// yazı kutusunda yapıştırma çalışmıyordu. Standart düzenleme eylemlerini yanıtlayıcı zincirine doğrudan yollar.
+    override func performKeyEquivalent(with e: NSEvent) -> Bool {
+        let b = e.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])
+        if e.type == .keyDown, b == .command || b == [.command, .shift], let k = e.charactersIgnoringModifiers?.lowercased() {
+            let eylem: Selector? = switch (k, b.contains(.shift)) {
+            case ("x", false): #selector(NSText.cut(_:))
+            case ("c", false): #selector(NSText.copy(_:))
+            case ("v", false): #selector(NSText.paste(_:))
+            case ("a", false): #selector(NSResponder.selectAll(_:))
+            case ("z", false): Selector(("undo:"))
+            case ("z", true): Selector(("redo:"))
+            default: nil
+            }
+            if let eylem, NSApp.sendAction(eylem, to: nil, from: self) { return true }
+        }
+        return super.performKeyEquivalent(with: e)
+    }
+}
+
+/// Gizli ana menüdeki Düzen menüsü: klavye kısayolları her durumda bağlı olsun (menü çubuğu görünmez)
+@MainActor func duzenMenusuKur() {
+    let ana = NSMenu(), uygulama = NSMenuItem(), duzen = NSMenuItem()
+    ana.addItem(uygulama); ana.addItem(duzen)
+    let um = NSMenu(); um.addItem(withTitle: "Paşam'dan çık", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    uygulama.submenu = um
+    let d = NSMenu(title: "Düzen")
+    d.addItem(withTitle: "Geri al", action: Selector(("undo:")), keyEquivalent: "z")
+    let yinele = d.addItem(withTitle: "Yinele", action: Selector(("redo:")), keyEquivalent: "z")
+    yinele.keyEquivalentModifierMask = [.command, .shift]
+    d.addItem(.separator())
+    d.addItem(withTitle: "Kes", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+    d.addItem(withTitle: "Kopyala", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+    d.addItem(withTitle: "Yapıştır", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+    d.addItem(withTitle: "Tümünü seç", action: #selector(NSResponder.selectAll(_:)), keyEquivalent: "a")
+    duzen.submenu = d
+    NSApp.mainMenu = ana
 }
 
 final class IlkTiklama<V: View>: NSHostingView<V> {
@@ -1092,7 +1131,7 @@ final class OturumOkuyucu: @unchecked Sendable {
     func misafirleriYonet(_ simdi: Double) {
         var sayi = calisanAjan
         if let i = CommandLine.arguments.firstIndex(of: "--misafir"), i + 1 < CommandLine.arguments.count { sayi = Int(CommandLine.arguments[i + 1]) ?? 0 }
-        let hedef = gezgin.aktif && !gezgin.donuyor && !gezgin.uyariModu ? min(sayi, 8) : 0
+        let hedef = gezgin.aktif && !gezgin.donuyor && !gezgin.uyariModu && !m.ekranKontrol ? min(sayi, 8) : 0
         let disarida = misafirler.filter { $0.aktif && !$0.donuyor }
         if disarida.count < hedef && simdi - sonMisafirCikis > 0.9 {
             let g: Gezgin
@@ -1220,7 +1259,7 @@ final class OturumOkuyucu: @unchecked Sendable {
             }
         }
         // sen aktifken (fare/klavye son 15 sn içinde) ekrana çıkmaz; kenarda durur, bağlantılar çubuğun altında görünür
-        if !okunmamis.isEmpty && !CommandLine.arguments.contains("--skec") && bostaSure() > 15 && simdi - sonUyari > UYARI_ARALIK && m.durum == "bekliyor" && !gezgin.donuyor && !gezgin.uyariModu {
+        if !okunmamis.isEmpty && !m.ekranKontrol && !CommandLine.arguments.contains("--skec") && bostaSure() > 15 && simdi - sonUyari > UYARI_ARALIK && m.durum == "bekliyor" && !gezgin.donuyor && !gezgin.uyariModu {
             sonUyari = simdi
             m.disarida = true
             gezgin.uyar(ekran: ekran(), kafaNoktasi: kafaNoktasi())
@@ -1246,7 +1285,9 @@ final class OturumOkuyucu: @unchecked Sendable {
                 gezgin.zorlaMasa = Int(CommandLine.arguments[j + 1]); gezgin.masaustuOynandi = false
             }   // test: hemen gezmeye çık, dönme
         }
-        if !gezgin.aktif && !m.disarida && bos > 15 && m.durum == "bekliyor" && !m.sohbetAcik && !m.hover {
+        if m.ekranKontrol && gezgin.aktif && !gezgin.donuyor {
+            gezgin.eveDon(ekranNoktasi: kafaNoktasi()) { [weak self] in self?.m.disarida = false }
+        } else if !gezgin.aktif && !m.disarida && !m.ekranKontrol && bos > 15 && m.durum == "bekliyor" && !m.sohbetAcik && !m.hover {
             m.disarida = true
             gezgin.basla(ekran: ekran(), kafaNoktasi: kafaNoktasi())
         } else if gezgin.aktif && !gezgin.donuyor && (bos < 0.5 || (m.durum != "bekliyor" && m.durum != "konusuyor")) {
@@ -1269,6 +1310,8 @@ final class OturumOkuyucu: @unchecked Sendable {
             return
         }
         servisiBaslat()
+        duzenMenusuKur()
+        ekranKontrolunuDinle()
         m.centikYuksekligi = centik().height
 
         ana = panelYap(hedef())
@@ -1378,8 +1421,61 @@ final class OturumOkuyucu: @unchecked Sendable {
         sohbetiYerlestir()
     }
 
+    // MARK: ekran kontrolü — servis/fare (cliclick sarmalayıcısı) Darwin bildirimleri: com.pasam.el.goster|tik|yaz|son
+    // eylemi, .cekim bakışı (ekran.sh) oturumu uzatır; el-imleci oturumu bitirince .kapandi yollar (sahip bitti,
+    // tur bitti, kullanıcı fareyi aldı ya da 2 dk boşluk). Bu sürede sohbet paneli/kart çentiğe küçülür, tıklamaları
+    // geçirir (ignoresMouseEvents) ve skeç oynamaz; bitince eski hâline döner.
+    var oncekiMod: Mod = .pencere, oncekiSohbet = false
+    var sonEkranSinyali = 0.0
+    var ekranBekci: Timer?
+
+    func ekranKontrolunuDinle() {
+        let merkez = CFNotificationCenterGetDarwinNotifyCenter()
+        for tur in ["goster", "tik", "yaz", "son", "cekim", "kapandi", "gizle"] {
+            CFNotificationCenterAddObserver(merkez, Unmanaged.passUnretained(self).toOpaque(), { _, gozlemci, ad, _, _ in
+                guard let gozlemci, let ad = ad?.rawValue as String? else { return }
+                let d = Unmanaged<Denetci>.fromOpaque(gozlemci).takeUnretainedValue()
+                let tur = String(ad.split(separator: ".").last ?? "")
+                DispatchQueue.main.async { MainActor.assumeIsolated { d.ekranSinyali(tur) } }
+            }, "com.pasam.el.\(tur)" as CFString, nil, .deliverImmediately)
+        }
+    }
+
+    func ekranSinyali(_ tur: String) {
+        if tur == "kapandi" || tur == "gizle" { ekranKontrolBitti(); return }
+        if tur == "cekim" { if m.ekranKontrol { sonEkranSinyali = CACurrentMediaTime() }; return }
+        sonEkranSinyali = CACurrentMediaTime()
+        guard !m.ekranKontrol else { return }
+        oncekiMod = m.mod; oncekiSohbet = m.sohbetAcik
+        kapatma?.cancel()
+        m.ekranKontrol = true
+        m.hover = false
+        m.sohbetAcik = false
+        ana.ignoresMouseEvents = true
+        if m.mod != .centik { m.mod = .centik } else { yerlestir() }
+        // yedek: el-imleci kapanış sinyalini kaçırırsa (ölürse) 150 sn sessizlikten sonra kendimiz dönelim
+        ekranBekci?.invalidate()
+        ekranBekci = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if CACurrentMediaTime() - self.sonEkranSinyali > 150 { self.ekranKontrolBitti() }
+            }
+        }
+    }
+
+    func ekranKontrolBitti() {
+        ekranBekci?.invalidate(); ekranBekci = nil
+        guard m.ekranKontrol else { return }
+        m.ekranKontrol = false
+        ana.ignoresMouseEvents = false
+        if m.mod != oncekiMod { m.mod = oncekiMod }
+        if oncekiSohbet && oncekiMod == .pencere {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.m.sohbetAcik = true }
+        }
+    }
+
     func fareDegisti(_ icinde: Bool) {
-        guard m.mod == .centik else { return }
+        guard m.mod == .centik, !m.ekranKontrol else { return }
         kapatma?.cancel()
         if icinde { m.hover = true; return }
         let is_ = DispatchWorkItem { [weak self] in self?.m.hover = false }

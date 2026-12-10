@@ -1,7 +1,9 @@
 #!/bin/zsh
 # Paşam/ajan fare-klavye sarmalayıcısı: cliclick ile aynı argümanları alır, aynısını çalıştırır; o sırada ekranda
-# imlecin üstünde Paşam'ın eli görünür (el-imleci), son eylemden ~2 sn sonra kaybolur. Kullanıcı kendi faresini
-# kullanırken el çıkmaz: yalnız bu sarmalayıcı tetikler.
+# imlecin üstünde Paşam'ın eli görünür (el-imleci). El "ekran oturumu" boyunca kalır (komut aralarında, ekran.sh ile
+# bakarken, düşünürken de): fareyi kullanan Claude süreci (sahip) bitince, Paşam'ın turu bitince (servis com.pasam.el.bitti
+# yollar), kullanıcı kendi faresini oynatınca ya da ~2 dk komut gelmezse kaybolur. Aynı sinyallerle Paşam.app de
+# sohbet panelini/kartını çentiğe küçültür. Kullanıcı kendi faresini kullanırken el çıkmaz: yalnız bu sarmalayıcı tetikler.
 #   fare c:640,400   fare t:"merhaba" kp:return   fare kd:cmd t:c ku:cmd
 # servis/el-yol/cliclick bu dosyaya bağlıdır; o klasör PATH'in başına konunca düz "cliclick" de eli gösterir.
 D=${0:A:h}
@@ -15,6 +17,14 @@ done
 
 # eli göster (hata olursa yine de tıklamayı yap)
 {
+  # sahip: bu komutu çalıştıran en yakın "claude" süreci (ajan ya da Paşam'ın beyni); el o bitince kaybolur
+  p=$PPID sahip=0
+  for _ in {1..12}; do
+    (( p > 1 )) || break
+    [[ $(ps -o comm= -p $p 2>/dev/null) == (*/|)claude ]] && { sahip=$p; break; }
+    p=$(ps -o ppid= -p $p 2>/dev/null | tr -d ' ')
+  done
+  print -r -- $sahip >| /tmp/pasam-el-sahip
   if [[ ! -x $EL || $KAYNAK -nt $EL ]]; then
     xcrun swiftc -O -swift-version 5 -target arm64-apple-macos14.0 "$KAYNAK" -o "$EL.yeni" 2>/dev/null && mv -f "$EL.yeni" "$EL"
   fi
@@ -38,5 +48,5 @@ argumanlar=("$@")
 (( ${argumanlar[(Ie)-e]} )) || argumanlar=(-e 80 "${argumanlar[@]}")
 
 "$GERCEK" "${argumanlar[@]}"; kod=$?
-[[ -n $tur ]] && notifyutil -p com.pasam.el.$tur 2>/dev/null
+notifyutil -p com.pasam.el.${tur:-son} 2>/dev/null   # komut bitti (tik/yaz animasyonlu, yoksa düz)
 exit $kod
