@@ -79,6 +79,7 @@ func durumRengi(_ d: String) -> NSColor {
     @Published var sohbetAcik = false
     @Published var okunmamisOturumlar: [OkunmamisOturum] = []   // buton çubuğunun altındaki bağlantılar
     @Published var okunmamisYazi = ""
+    @Published var islem = false    // servis: Paşam iş yapıyor (ses beklemesi hariç); küçük durdur yalnız bunda görünür
     @Published var sessiz = false   // sessiz kip: Paşam bu Mac'te konuşmaz, yalnız yazar
     @Published var ozetleniyor = Set<String>()   // özeti beklenen oturum başlıkları  // okunmamış Claude oturumları (çubukta gösterilir)
     @Published var disarida = false   // robot bedeniyle ekranda geziyor
@@ -154,6 +155,8 @@ func durumRengi(_ d: String) -> NSColor {
         case "kota":
             if let y = o["haftalik"] as? Int { kotaYuzde = y } else if let y = o["haftalik"] as? Double { kotaYuzde = Int(y) }
             kotaSifirlanma = o["sifirlanma"] as? Double ?? (o["sifirlanma"] as? Int).map(Double.init)
+        case "islem":
+            islem = o["acik"] as? Bool ?? false
         case "sessiz":
             sessiz = o["acik"] as? Bool ?? false
         case "okuma_bitti":
@@ -247,6 +250,8 @@ func durumRengi(_ d: String) -> NSColor {
         else { gonder(["tip": "dinle_basla"]) }
     }
     func iptal() { okunanId = nil; gonder(["tip": "iptal"]) }
+    /// yalnız işi durdurur (cevap üretimi / araç); ses bundan bağımsız, onu mesajın hoparlör düğmesi keser
+    func islemiDurdur() { gonder(["tip": "iptal", "sadece_islem": true]) }
     func sesAcKapa() { sessiz.toggle(); gonder(["tip": "sessiz", "acik": sessiz]) }
     /// mesajın yanındaki hoparlör: basınca okur, tekrar basınca durdurur
     /// Paşam cevabı sesli okurken (ya da sesi hazırlanırken) son cevabın düğmesi de durdur olur
@@ -846,8 +851,8 @@ struct SohbetGorunum: View {
                     .focused($odak)
                     .onSubmit(gonder)
                 // durdur ayrı küçük düğme; gönder meşgulken de çalışır (mesaj serviste sıraya girer)
-                if m.mesgul {
-                    Button { m.iptal() } label: { Image(systemName: "stop.circle").font(.system(size: 14)) }
+                if m.islem || m.durum == "yaziya_ceviriyor" {
+                    Button { m.islemiDurdur() } label: { Image(systemName: "stop.circle").font(.system(size: 14)) }
                         .buttonStyle(.plain).foregroundColor(.orange).help("Durdur")
                 }
                 Button(action: gonder) { Image(systemName: "arrow.up.circle.fill").font(.system(size: 18)) }
