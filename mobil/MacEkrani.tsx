@@ -43,7 +43,8 @@ const GIRDI_OMRU_MS = 5000;   // bağlantı koparken gönderilen tık/tuş en ç
 const SUZULME_ESIK = 0.25;    // px/ms: bırakırken bundan hızlıysa kaydırma süzülerek sürer
 const UZUN_BASMA_MS = 550;
 const CIFT_TIK_MS = 280;
-const MAKS_OLCEK = 8;
+// En çok yakınlaştırma: 1 Mac pikseli telefonda ~3 nokta olana kadar (piksel netliği; 2940 px Retina'da dikeyde ≈ 22×)
+const MAKS_OLCEK_ALT = 8;
 // ekranda kaplanan piksel genişliğine göre istenecek kare genişliği (biraz altı yeterince net, bant dostu)
 const genislikSec = (px: number) => (px < 1100 ? 1024 : px < 1800 ? 1600 : 2940);
 
@@ -123,7 +124,7 @@ export function MacEkrani({ gonder, dinleyici, bagli, geri, yenidenBaglan }: Pro
   const [neden, setNeden] = useState('');
   const [izinYok, setIzinYok] = useState(false);
   const [oran, setOran] = useState(1470 / 956);   // Mac ekranı genişlik / yükseklik (ekran_bilgi ile güncellenir)
-  const bilgi = useRef({ g: 1470, y: 956 });
+  const bilgi = useRef({ g: 1470, y: 956, pg: 2940 });   // nokta boyutu + piksel genişliği (Retina)
   const [alan, setAlan] = useState({ w: 0, h: 0 });
   const alanKonum = useRef<Nokta>({ x: 0, y: 0 });
   const kutu = useRef<HostInstance>(null);
@@ -179,9 +180,13 @@ export function MacEkrani({ gonder, dinleyici, bagli, geri, yenidenBaglan }: Pro
   const alanRef = useRef(alan);
   alanRef.current = alan;
 
+  const maksOlcek = () => {
+    const t = tabanRef.current;
+    return t.w > 0 ? Math.max(MAKS_OLCEK_ALT, (bilgi.current.pg * 3) / t.w) : MAKS_OLCEK_ALT;
+  };
   const sinirla = (g: Gorunum): Gorunum => {
     const t = tabanRef.current, a = alanRef.current;
-    const s = Math.min(MAKS_OLCEK, Math.max(t.min, g.s));
+    const s = Math.min(maksOlcek(), Math.max(t.min, g.s));
     const w = t.w * s, h = t.h * s;
     const x = w <= a.w ? (a.w - w) / 2 : Math.min(0, Math.max(a.w - w, g.x));
     const y = h <= a.h ? (a.h - h) / 2 : Math.min(0, Math.max(a.h - h, g.y));
@@ -241,7 +246,10 @@ export function MacEkrani({ gonder, dinleyici, bagli, geri, yenidenBaglan }: Pro
           break;
         }
         case 'ekran_bilgi':
-          if (o.nokta_g > 0 && o.nokta_y > 0) { bilgi.current = { g: o.nokta_g, y: o.nokta_y }; setOran(o.nokta_g / o.nokta_y); }
+          if (o.nokta_g > 0 && o.nokta_y > 0) {
+            bilgi.current = { g: o.nokta_g, y: o.nokta_y, pg: o.piksel_g > 0 ? o.piksel_g : o.nokta_g * 2 };
+            setOran(o.nokta_g / o.nokta_y);
+          }
           break;
         case 'ekran_odak': {
           setIzinYok(o.izin === false);
@@ -417,6 +425,13 @@ export function MacEkrani({ gonder, dinleyici, bagli, geri, yenidenBaglan }: Pro
   };
 
   const islem = {
+    // yeni jest başladı: önceki jestin bitişi bir sebeple gelmediyse (eski sürümde kare değişince kaybolurdu)
+    // yarım kalan durumu kapat, yoksa yeni dokunuşlar yok sayılır
+    yeni() {
+      if (jest.mod === 'surukle') surukleBirak(jest.son);
+      uzunIptal();
+      jest.mod = 'bos';
+    },
     // parmak sayısı değişti (ilk dokunuş, parmak eklendi / kalktı)
     degisti(t: Dokunuslar) {
       const n = t.length;
@@ -466,6 +481,13 @@ export function MacEkrani({ gonder, dinleyici, bagli, geri, yenidenBaglan }: Pro
         if (n < 2) return;
         const d = mesafe(t), mm = orta(t);
         const m = { x: mm.x - alanKonum.current.x, y: mm.y - alanKonum.current.y };
+        if (jest.ikiAlt === 'mac' && Math.abs(d - jest.d0) > 45) {
+          // iki parmakla kaydırma sanılmıştı ama parmaklar açılıp kapanıyor: yakınlaştırmaya geç (buradan taban al)
+          kaydirGonder(true);
+          ikiBaslat(t);
+          jest.ikiAlt = 'gorunum';
+          return;
+        }
         if (!jest.ikiAlt) {
           if (Math.abs(d - jest.d0) > 18) jest.ikiAlt = 'gorunum';
           else if (Math.hypot(m.x - jest.m0.x, m.y - jest.m0.y) > 12) {
@@ -478,7 +500,7 @@ export function MacEkrani({ gonder, dinleyici, bagli, geri, yenidenBaglan }: Pro
         }
         if (jest.ikiAlt === 'gorunum') {
           // parmakların başlangıçtaki ortasının altındaki nokta, parmakların şimdiki ortasına gelsin
-          const s = Math.min(MAKS_OLCEK, Math.max(tabanRef.current.min, jest.g0.s * (d / jest.d0)));
+          const s = Math.min(maksOlcek(), Math.max(tabanRef.current.min, jest.g0.s * (d / jest.d0)));
           const k = s / jest.g0.s;
           setGor(sinirla({ s, x: m.x - (jest.m0.x - jest.g0.x) * k, y: m.y - (jest.m0.y - jest.g0.y) * k }));
         } else {
@@ -594,14 +616,24 @@ export function MacEkrani({ gonder, dinleyici, bagli, geri, yenidenBaglan }: Pro
   const islemRef = useRef(islem);
   islemRef.current = islem;
 
+  // Alanın sayfadaki yeri doğrudan dokunma olayından: kareler dokunulamaz olduğu için hedef hep bu alan,
+  // locationX/Y ona göredir → sayfa - konum = alanın sol üstü. (measureInWindow dönüş / klavye / güvenli alan
+  // değişiminde eski kalabiliyordu: tıklar kayıyordu.)
+  const konumAl = (e: GestureResponderEvent) => {
+    const n = e.nativeEvent;
+    const a = alanRef.current;
+    if (Number.isFinite(n.locationX) && Number.isFinite(n.pageX) && n.locationX >= -1 && n.locationY >= -1
+        && n.locationX <= a.w + 1 && n.locationY <= a.h + 1)
+      alanKonum.current = { x: n.pageX - n.locationX, y: n.pageY - n.locationY };
+  };
   const tutucu = useRef(PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onMoveShouldSetPanResponder: () => true,
     onPanResponderTerminationRequest: () => false,
     onShouldBlockNativeResponder: () => true,
-    onPanResponderGrant: (e: GestureResponderEvent) => islemRef.current.degisti(e.nativeEvent.touches),
-    onPanResponderStart: (e: GestureResponderEvent) => islemRef.current.degisti(e.nativeEvent.touches),
-    onPanResponderMove: (e: GestureResponderEvent) => islemRef.current.hareket(e.nativeEvent.touches),
+    onPanResponderGrant: (e: GestureResponderEvent) => { konumAl(e); islemRef.current.yeni(); islemRef.current.degisti(e.nativeEvent.touches); },
+    onPanResponderStart: (e: GestureResponderEvent) => { konumAl(e); islemRef.current.degisti(e.nativeEvent.touches); },
+    onPanResponderMove: (e: GestureResponderEvent) => { konumAl(e); islemRef.current.hareket(e.nativeEvent.touches); },
     onPanResponderEnd: (e: GestureResponderEvent) => { if (e.nativeEvent.touches.length) islemRef.current.degisti(e.nativeEvent.touches); },
     onPanResponderRelease: () => islemRef.current.bitti(),
     onPanResponderTerminate: () => islemRef.current.bitti(true),
@@ -677,10 +709,16 @@ export function MacEkrani({ gonder, dinleyici, bagli, geri, yenidenBaglan }: Pro
           setAlan({ w: width, h: height });
           kutu.current?.measureInWindow((x: number, y: number) => { alanKonum.current = { x, y }; });
         }}>
-        {kareler.map((k) => (
-          <Image key={k.id} source={{ uri: k.uri }} style={[st.kare, rect]} resizeMode="stretch" fadeDuration={0}
-            onLoad={() => yuklendi(k.id)} onError={() => yuklendi(k.id)} />
-        ))}
+        {/* KÖK NEDEN DÜZELTMESİ: kareler dokunma hedefi OLMAMALI. Her yeni karede eski <Image> kaldırılıyor;
+            yeni mimaride (Fabric) dokunuşun başladığı görünüm kalkınca o dokunuşun hareket/bırakma olayları
+            düşürülüyor → tek parmak kaydırma ve iki parmak yakınlaştırma ilk kare değişiminde duruyordu.
+            pointerEvents="none" ile hedef hep sabit alan görünümü olur. */}
+        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          {kareler.map((k) => (
+            <Image key={k.id} source={{ uri: k.uri }} style={[st.kare, rect]} resizeMode="stretch" fadeDuration={0}
+              onLoad={() => yuklendi(k.id)} onError={() => yuklendi(k.id)} />
+          ))}
+        </View>
         {isaret && <View pointerEvents="none" style={[st.isaret, { left: isaret.x - 16, top: isaret.y - 16, borderColor: isaret.renk }]} />}
         {!kareVar && (
           <View style={st.orta} pointerEvents="box-none">
