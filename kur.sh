@@ -387,8 +387,31 @@ adim_ios() {
   tamam "hazır. Ayrıntı ve cihaza kurma: belgeler/ios.md"
 }
 
+adim_gece_bakim() {  # her gece 03:30: ajan artıklarını Çöp Kutusu'na taşır, günün konuşmalarından hafıza + iş defterini tamamlar
+  baslik "Gece bakımı (03:30)"
+  local plist="$HOME/Library/LaunchAgents/org.pasam.gece-bakim.plist"
+  if (( KURU )); then print -r -- "   [kuru] $plist yazılacak (servis/gece_bakim.py her gece 03:30)"; return; fi
+  mkdir -p "$HOME/Library/LaunchAgents" "$PASAM_EV/servis/rutin"
+  [[ -f "$plist" ]] && launchctl bootout "gui/$(id -u)" "$plist" 2>/dev/null
+  cat > "$plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>org.pasam.gece-bakim</string>
+  <key>ProgramArguments</key><array><string>$VENV/bin/python</string><string>$PASAM_EV/servis/gece_bakim.py</string></array>
+  <key>WorkingDirectory</key><string>$PASAM_EV/servis</string>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string></dict>
+  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>3</integer><key>Minute</key><integer>30</integer></dict>
+  <key>StandardOutPath</key><string>$PASAM_EV/servis/rutin/gece-bakim.log</string>
+  <key>StandardErrorPath</key><string>$PASAM_EV/servis/rutin/gece-bakim.log</string>
+</dict></plist>
+EOF
+  launchctl bootstrap "gui/$(id -u)" "$plist" 2>/dev/null || true
+  tamam "her gece 03:30'da artık temizliği (Çöp Kutusu'na, kalıcı silme yok) ve hafıza/iş defteri bakımı"
+}
+
 # ------------------------------------------------------------------ çalıştır
-ADIMLAR=(denetim xcode_araclari homebrew paketler claude claude_giris python ses servis ses_varliklari harita uygulama baslangic tailscale ac)
+ADIMLAR=(denetim xcode_araclari homebrew paketler claude claude_giris python ses servis ses_varliklari harita uygulama baslangic gece_bakim tailscale ac)
 (( IOS )) && ADIMLAR+=(ios)
 [[ "$TEK_ADIM" == ios ]] && ADIMLAR+=(ios)
 

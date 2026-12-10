@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Paşam'ın arka plan ajanı başlatıcısı.
 kullanım: ajan.py "<kısa ad>" <çalışma klasörü> <görev dosyası> [--model M] [--efor E] [--devam] [--surdur] [--kilitli]
+  --sessiz: bitince Paşam tur açıp konuşmaz (gece bakımı gibi rutinler); iş defterine yine yazılır.
   --kilitli: kalıcı ajan; biten ajanlar 2 saat sonra listeden otomatik kaldırılır, kilitli olan kalır (kullanıcı kilidi listeden açabilir).
   --devam: aynı klasördeki son ajan konuşmasını sürdürür (claude --continue).
   --surdur: aynı adlı son ajanın konuşmasını sürdürür (yoksa yeni ajan açar; klasörü o ajanınki olur).
@@ -40,6 +41,7 @@ a.add_argument("--surdur", action="store_true", help="aynı adlı son ajanı sü
 a.add_argument("--konu", help="listede görünecek kısa konu")
 a.add_argument("--kilitli", action="store_true", help="kalıcı ajan: biten ajanlar gibi 2 saat sonra otomatik temizlenmez")
 a.add_argument("--add-dir", action="append", default=[])
+a.add_argument("--sessiz", action="store_true", help="bitince Paşam tur açıp konuşmaz (gece bakımı gibi); yalnız iş defterine yazılır")
 g = a.parse_args()
 klasor = Path(g.klasor).expanduser().resolve()
 gorev = Path(g.gorev).expanduser()
@@ -125,7 +127,7 @@ platform_uyum.uyanik_tut(pid=p.pid)
 (S / "ajanlar").mkdir(exist_ok=True)
 (S / "ajanlar" / f"{p.pid}.json").write_text(json.dumps(
     {"pid": p.pid, "ad": g.ad, "cikti": str(cikti), "klasor": str(klasor), "basla": int(time.time()), "oturum": oturum, "gorev": str(gorev),
-     "beyin": os.environ.get("PASAM_BEYIN"), "model": g.model, "efor": g.efor, **({"konu": g.konu} if g.konu else {}), **({"kilitli": True} if g.kilitli else {})},
+     "beyin": os.environ.get("PASAM_BEYIN"), "model": g.model, "efor": g.efor, **({"konu": g.konu} if g.konu else {}), **({"kilitli": True} if g.kilitli else {}), **({"sessiz": True} if g.sessiz else {})},
     ensure_ascii=False))
 print(f"ajan başladı: {g.ad} pid={p.pid} model={g.model} efor={g.efor} çıktı={cikti}")
 print("Bitince Paşam servisi kendisi haber verecek; beklemene ya da yoklamana gerek yok.")

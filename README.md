@@ -190,6 +190,11 @@ Bir başkasının sesini, açık izni olmadan klonlama.
 - Proje haritası yalnız onayınla çıkarılır ve bu bilgisayarda kalır; `.env`, `.secrets`, anahtar/sertifika dosyaları
   okunmaz. Özet satırları senin Claude hesabınla ucuz modelle yazılır; `servis/ayar.json`'da `"harita_modeli": "yerel"`
   dersen hiç model çağrılmaz. Kapatmak: Paşam'a "taramayı kapat" de.
+- Paşam'ın kalıcı hafızası (`servis/hakkimda.md`) ve iş defteri (`servis/isler.json`) yalnız bu bilgisayarda durur,
+  depoya girmez. Paşam konuşurken öğrendiği kalıcı bilgileri kendiliğinden buraya yazar; şifre/anahtar gibi gizli
+  bilgiyi araç reddeder. Gece bakımı (03:30) ajan artıklarını Çöp Kutusu'na taşır (kalıcı silmez) ve günün
+  konuşmalarından kaçanları tamamlar. WhatsApp mesajı hazırlarken son konuşmaya yalnız okuma kipinde bakılır;
+  mesaj içerikleri hiçbir yere kaydedilmez.
 - Paşam `.env`/anahtar dosyalarını kullanabilir ama değerlerini asla söylemez/yazmaz (sistem talimatında).
 
 ## Lisans

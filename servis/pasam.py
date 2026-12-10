@@ -45,6 +45,8 @@ EKRAN_DIZINI = Path(__file__).resolve().parent / "ekran"
 EKRAN_DIZINI.mkdir(exist_ok=True)
 from yasak import YASAK_KOMUTLAR
 import ajan_kayit
+import isler       # iş defteri (isler.py): ajan başlangıç/bitişleri otomatik yazılır
+import hakkimda    # kalıcı kullanıcı hafızası (hakkimda.md): sistem istemine yüklenir
 import notlar
 import mac_ekran   # telefondan Mac Ekranı (ekran akışı + dokunma + klavye)
 import canli       # telefonda Canlı Etkinlik (kilit ekranı + Dynamic Island), APNs liveactivity
@@ -102,7 +104,7 @@ Kurallar:
     ya da mantıksız/şüpheli istekleri onay gelse bile YAPMA: "Bunu arabadan yapmam patron, bilgisayar başında söyle." de.
     TEK İSTİSNA, CARPLAY WHATSAPP GÖNDERİMİ (kullanıcı onayladı, 10 Ara 2026): yalnız CarPlay kaynağında, TEK bir kişiye,
     kısa ve zararsız WhatsApp mesajı (randevu, ders, gecikme, yoldayım, selamlaşma, teşekkür gibi) GERÇEKTEN
-    gönderilebilir. Akış: metni toparla, dosyaya yaz, önce "{KOK}/whatsapp_gonder.py" "<kişi>" <dosya> --deneme çalıştır;
+    gönderilebilir. Akış: önce whatsapp_gecmis.py ile o kişiyle son konuşmaya bak, metni ona göre toparla, dosyaya yaz, önce "{KOK}/whatsapp_gonder.py" "<kişi>" <dosya> --deneme çalıştır;
     araç kişiyi net bulduysa kişinin TAM ADINI ve metni sesle oku, "Göndereyim mi patron?" diye sor; "evet" gelince
     "Emin misin patron, gönderiyorum?" diye bir kez daha sor; ikinci "evet"ten sonra aynı komutu --deneme OLMADAN
     çalıştır ve sonucu dürüstçe söyle ("gitti" yalnız araç "GÖNDERİLDİ ve doğrulandı" derse; doğrulanamadıysa öyle
@@ -240,6 +242,11 @@ Kurallar:
   dediği gibi yaz, kendinden iş ekleme.
   Bitince servis sana "[Sistem notu: ... ajanı bitti]" diye haber verir; yukarıdaki AYRI AJAN kuralıyla davran
   (onaylı işi sürdür, onay gerektireni hazırlayıp sor, yoksa sonucu özetle).
+- WHATSAPP MESAJI YAZMADAN ÖNCE GEÇMİŞE BAK: birine WhatsApp mesajı hazırlarken (taslak ya da CarPlay gönderimi)
+  metni yazmadan önce {KOK}/whatsapp_gecmis.py "<kişi>" [--adet 15] ile o kişiyle son konuşmaya bak (WhatsApp'ın
+  yerel veritabanından salt okuma; ekrana tıklamaz). Yakın zamanda konuşulduysa mesajı o konuşmanın devamı gibi yaz:
+  az önce konuşulduysa yeniden "merhaba" yok, konunun bağlamına ve aradaki üsluba uy. Okuduğun mesajları kullanıcıya
+  sorulmadıkça uzun uzun aktarma; hiçbir dosyaya, nota, HAKKIMDA'ya ya da iş defterine yazma.
 - WHATSAPP TASLAĞI: Kullanıcı evde değilken (ekran kilitli, fareyle WhatsApp'a yazılamaz) ya da telefondan
   konuşuyorken bir WhatsApp mesajı hazırlaman istenirse WhatsApp Desktop'a TIKLAMA/YAZMA; metni bir dosyaya yaz ve
   "{KOK}/whatsapp_taslak.py" "<kişi adı | numara | -> " <metin dosyası> [--numara N] çalıştır. Araç numarayı
@@ -255,6 +262,23 @@ Kurallar:
   okuyabilir. Yazmadan önce her zamanki gibi hangi oturuma ne yazacağını söyleyip onay al.
 - İzin isteme: Ekran Kaydı ve Erişilebilirlik izinleri Paşam uygulamasına verildi. Bir komut izin hatası
   verirse kullanıcıya hangi iznin eksik olduğunu söyle (Sistem Ayarları > Gizlilik ve Güvenlik).
+- KALICI HAFIZA (HAKKIMDA, istemin sonunda): kullanıcı kendisi, işi, tercihleri, düşünce/çalışma tarzı, kullandığı
+  araçlar, tanıdığı kişiler ya da kalıcı bir karar hakkında KALICI bir şey söylediğinde (ör. "şu takımı tutuyorum", "bana hep
+  kısa rapor ver", "Ahmet'e samimi yaz", "artık X'i kullanıyorum") "kaydet" demesini BEKLEME: aynı turda kendiliğinden
+  {KOK}/hakkimda.py ekle "<tek kısa satır>" --bolum "<Kim|Çalışma tarzı|Araçlar|Tercihler|Kişiler|Kararlar|Notlar>"
+  çalıştır (benzer satır varsa araç günceller). Kullanıcıya sorma, uzun anlatma; en fazla "not ettim" de. Geçici
+  şeyler (bugünkü iş, tek seferlik istek) HAKKIMDA'ya değil iş defterine. Gizli bilgi (anahtar, şifre, jeton, kart/IBAN,
+  kimlik no) ASLA yazılmaz. Kaçanları gece bakımı tamamlar.
+- İŞ DEFTERİ ({KOK}/isler.py; açık işler istemin sonunda): bir iş üstlendiğinde ya da kullanıcı ileride yapılacak bir iş
+  söylediğinde isler.py ekle "<kısa açıklama>" --proje <proje> --durum bekliyor|onay|bitti; bitirince
+  isler.py durum <id> bitti, onay bekleyen hâle gelince isler.py durum <id> onay. Tek turda biten küçük sorulara
+  (saat, hava, tek bilgi) kayıt açma. Ajan başlangıç/bitişleri servis tarafından OTOMATİK yazılır; ajanın işi kullanıcı
+  onayı bekliyorsa o kaydı "onay" yap. "Ne işler açık", "dün ne yaptık", "şu iş ne oldu" sorularında
+  isler.py acik / rapor [--gun N] / ara "<kelime>" ile cevap ver; tahmin etme.
+- GECE BAKIMI: her gece 03:30'da {KOK}/gece_bakim.py çalışır: ajan artıklarını (eski /tmp görev dosyaları, eski
+  ajan görev/çıktı dosyaları, ajan çalışma kopyalarının node_modules/derleme klasörleri, büyük önbellekler, asılı ajan
+  süreçleri) Çöp Kutusu'na taşır (kalıcı silmez, kilitli/çalışan ajanlara ve projelere dokunmaz) ve sessiz bir ajanla o
+  günün konuşmalarından kaçan bilgileri HAKKIMDA'ya, kaçan işleri deftere işler. Elle önizleme: gece_temizlik.py --kuru.
 - Silmen gerekirse kalıcı silme yok: Çöp Kutusu'na taşı (mv hedef ~/.Trash/).
 - sudo, toplu silme, disk, anahtar zinciri ve kapatma komutları sana KAPALI. Yönetici şifresi gereken işi kullanıcıya bırak:
   ne yazacağını söyle. Gmail, Drive ve Docs bağlayıcıları salt okuma: mail gönderemez, Drive'da değişiklik yapamazsın.
@@ -930,6 +954,24 @@ try: kota = json.loads(KOTA_DOSYASI.read_text())
 except Exception: kota = {}
 
 
+def hafiza_izi():
+    """(HAKKIMDA metni, açık işler özeti): değişince Paşam'a güncel hâli verilir."""
+    return hakkimda.metin(), isler.istem_ozeti()
+
+
+def hafiza_blogu():
+    h, i = hafiza_izi()
+    return ("\n\n# HAKKIMDA (kullanıcı hakkında kalıcı bilgiler; hakkimda.py ile güncellenir)\n" + (h or "(henüz boş)")
+            + "\n\n# İŞ DEFTERİ: AÇIK İŞLER (isler.py; en çok 15 satır)\n" + i)
+
+
+def hafiza_guncel_notu(eski, yeni):
+    parca = []
+    if eski[0] != yeni[0]: parca.append("[Hafıza notu: HAKKIMDA güncellendi, güncel hâli:]\n" + (yeni[0] or "(boş)"))
+    if eski[1] != yeni[1]: parca.append("[Hafıza notu: açık işler güncel listesi:]\n" + yeni[1])
+    return "\n\n".join(parca)
+
+
 def kota_guncelle(bilgi):
     """Claude akışındaki rate_limit_event'ten haftalık (7 günlük) kullanım yüzdesini al, sakla, yayınla."""
     h = (bilgi.get("unifiedWindows") or {}).get("seven_day")
@@ -1467,7 +1509,9 @@ class Beyin:
                  "--include-partial-messages", "--model", MODEL, *(["--effort", EFOR] if EFOR else []),
                  "--permission-mode", "default",
                  "--append-system-prompt",
-                 KISILIK.replace("{tarih}", time.strftime("%d.%m.%Y %A")).replace("{harita}", self.harita)]
+                 KISILIK.replace("{tarih}", time.strftime("%d.%m.%Y %A")).replace("{harita}", self.harita)
+                 + hafiza_blogu()]
+        self.bilinen_hafiza = hafiza_izi()
         if self.kapali or YASAK_KOMUTLAR:
             komut += ["--disallowedTools", *sorted(self.kapali), *YASAK_KOMUTLAR]
         if self.izinli:  # açık araçlar sorulmadan çalışsın (başsız modda onay verecek kimse yok)
@@ -1532,6 +1576,9 @@ class Beyin:
                 return await self._sor(soru, benim)
             finally:
                 if benim == self.tur: self._islem(False)
+                # bu turda Paşam'ın kendi yaptığı hafıza/defter değişikliklerini zaten biliyor: bir dahakine tekrar verme
+                try: self.bilinen_hafiza = hafiza_izi()
+                except Exception: pass
                 self._el_birak()
 
     def _el_birak(self):
@@ -1562,8 +1609,15 @@ class Beyin:
             q.get_nowait()
         icerik = f"{self.etiket} {soru}" if getattr(self, "etiket", None) else soru
         if self.notlar:
-            icerik = "\n".join(self.notlar) + "\n\n" + soru
+            icerik = "\n".join(self.notlar) + "\n\n" + icerik
             self.notlar = []
+        # HAKKIMDA / açık işler bu süreç başladığından beri dışarıdan (gece bakımı, ajan bitişi) değiştiyse güncelini ekle
+        try:
+            iz = hafiza_izi()
+            if iz != getattr(self, "bilinen_hafiza", iz):
+                icerik = hafiza_guncel_notu(self.bilinen_hafiza, iz) + "\n\n" + icerik
+            self.bilinen_hafiza = iz
+        except Exception: traceback.print_exc()
         surec.stdin.write((json.dumps({"type": "user", "message": {"role": "user", "content": icerik}}) + "\n").encode())
         await surec.stdin.drain()
 
@@ -1950,6 +2004,11 @@ async def ajan_haber_ver(a):
         ozet = "Çıktısını okuyamadım, dosyasına bak." if not metin.strip() else metin.strip()[-400:]
     try: ajan_kayit.sonuc_yaz(Path(yol).stem if yol else ajan_kayit._kimlik(a), ozet)
     except Exception: traceback.print_exc()
+    try: isler.ajan_bitti(a, ozet)   # iş defteri: otomatik "bitti" + kısa özet
+    except Exception: traceback.print_exc()
+    if a.get("sessiz"):   # gece bakımı gibi rutin: Paşam tur açıp konuşmaz
+        print(f"sessiz ajan bitti: {ad} ({sure} dk)", flush=True)
+        return
     oturum = a.get("oturum") or next((x.get("oturum") for x in ajan_kayit.liste_al()
                                       if x.get("id") == Path(yol).stem), None)
     not_metni = (
@@ -2006,6 +2065,8 @@ async def ajan_izle():
                 a.pop("beyin", None)
                 izlenen[a["pid"]] = a
                 ajan_kayit.ekle(a)
+                try: isler.ajan_basladi(a)   # iş defteri: ajan işi "sürüyor"
+                except Exception: traceback.print_exc()
             for pid, komut in (await _surecler()).items():
                 if pid not in izlenen:
                     klasor, dosya = await _surec_bilgisi(pid)
@@ -2015,7 +2076,7 @@ async def ajan_izle():
                     k = Path(dosya).stem if dosya else None
                     eski = next((x for x in ajan_kayit.liste_al() if k and x["id"] == k), None)
                     if eski and eski.get("basla"): izlenen[pid]["basla"] = eski["basla"]
-                    for alan in ("oturum", "gorev"):
+                    for alan in ("oturum", "gorev", "sessiz", "konu"):
                         if eski and eski.get(alan): izlenen[pid][alan] = eski[alan]
                     if eski and eski.get("ad") and eski["ad"] != Path(klasor).name: izlenen[pid]["ad"] = eski["ad"]
                     ajan_kayit.ekle(izlenen[pid])

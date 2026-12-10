@@ -115,7 +115,7 @@ def ekle(a):
     var = next((x for x in liste if x["id"] == k), None)
     if var is None:
         var = {"id": k, "bitis": None}; liste.append(var)
-    for alan in ("ad", "klasor", "cikti", "basla", "pid", "oturum", "gorev", "sohbet", "konu", "model", "efor", "kilitli"):
+    for alan in ("ad", "klasor", "cikti", "basla", "pid", "oturum", "gorev", "sohbet", "konu", "model", "efor", "kilitli", "sessiz"):
         if a.get(alan) is not None: var[alan] = a[alan]
     if not var.get("konu") and var.get("gorev"): var["konu"] = gorev_ozeti(var["gorev"])
     var["bitis"] = None
