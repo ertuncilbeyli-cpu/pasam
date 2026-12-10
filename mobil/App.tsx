@@ -51,6 +51,29 @@ const ARKA_PLAN_SES = { playsInSilentMode: true, allowsRecording: false, shouldP
 const AYAR_DOSYASI = new File(Paths.document, 'baglanti.json');
 let sayac = 0;
 const yeniId = () => `${Date.now()}-${sayac++}`;
+// Giden mesaj kuyruğu: yazılan/söylenen mesaj önce burada durur, servis 'alindi' (ack) diyene kadar
+// gerekirse yeniden bağlanıp tekrar yollanır. Yazılı mesajlar uygulama kapansa da kaybolmasın diye diske yazılır.
+type GidenDurum = 'bekliyor' | 'gonderiliyor' | 'iletildi' | 'hata';
+type Giden = {
+  gid: string; tip: 'yaz' | 'ses_kaydi'; govde: Record<string, unknown>; metin: string; durum: GidenDurum;
+  olusma: number; deneme: number; sonDeneme: number; bekleme: number; onay?: number; neden?: string;
+};
+const GIDEN_DOSYASI = new File(Paths.document, 'giden.json');
+const ONAY_SURESI = 7000;            // bu sürede onay gelmezse soket yarı ölü sayılır: yeniden bağlan, yeniden yolla
+const AZAMI_DENEME = 3;              // bu kadar yollamada onay yoksa "gönderilemedi"
+const KUYRUK_OMRU = 5 * 60 * 1000;   // bağlantı bu kadar dönmezse otomatik gönderme yerine "gönderilemedi"
+const PING_SURESI = 4000;            // ping'e bu sürede hiçbir şey gelmezse bağlantı ölü
+const gidenKimlik = () => `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 9)}`;
+const gidenYukle = (): Giden[] => {
+  try {
+    if (!GIDEN_DOSYASI.exists) return [];
+    const l = JSON.parse(GIDEN_DOSYASI.textSync());
+    if (!Array.isArray(l)) return [];
+    const simdi = Date.now();
+    return l.filter((x: Giden) => x && x.gid && x.tip === 'yaz').map((x: Giden) => ({
+      ...x, deneme: 0, durum: simdi - x.olusma > KUYRUK_OMRU ? 'hata' as const : 'bekliyor' as const }));
+  } catch { return []; }
+};
 // balonun altındaki saat (WhatsApp gibi): bugünse yalnız saat, değilse gün + saat
 const iki = (n: number) => String(n).padStart(2, '0');
 function saatYazi(ms?: number) {
@@ -426,6 +449,47 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
   const ws = useRef<WebSocket | null>(null);
   // Yarı ölü bağlantıyı (onclose hiç gelmeyen) beklemeden hemen yenisini kur: Mac Ekranı sessizlik bekçisi kullanır
   const yenidenBaglan = useRef<() => void>(() => {});
+  const [giden, setGidenD] = useState<Giden[]>(gidenYukle);
+  const gidenRef = useRef<Giden[]>(giden);
+  const setGiden = useCallback((f: (l: Giden[]) => Giden[]) => {
+    const yeni = f(gidenRef.current);
+    if (yeni === gidenRef.current) return;
+    gidenRef.current = yeni; setGidenD(yeni);
+    try {
+      const kalici = yeni.filter((x) => x.tip === 'yaz' && x.durum !== 'iletildi');
+      if (kalici.length) GIDEN_DOSYASI.write(JSON.stringify(kalici));
+      else if (GIDEN_DOSYASI.exists) GIDEN_DOSYASI.delete();
+    } catch {}
+  }, []);
+  const sonAlinan = useRef(Date.now());   // servisten en son bir şey gelen an (bağlantı canlı mı)
+  const pingZamani = useRef(0);           // yanıtı beklenen ping (0: yok)
+  const sonYenileme = useRef(0);
+  // açık soketten kuyruktaki ('bekliyor') mesajları sırayla yolla
+  const gidenYolla = useCallback(() => {
+    const w = ws.current;
+    if (!w || w.readyState !== WebSocket.OPEN) return;
+    const l = gidenRef.current.filter((x) => x.durum === 'bekliyor');
+    if (!l.length) return;
+    const yollanan = new Set<string>();
+    for (const x of l) {
+      try { w.send(JSON.stringify({ ...x.govde, tip: x.tip, id: x.gid })); yollanan.add(x.gid); } catch {}
+    }
+    const simdi = Date.now();
+    setGiden((k) => k.map((x) => (yollanan.has(x.gid) ? { ...x, durum: 'gonderiliyor', deneme: x.deneme + 1, sonDeneme: simdi } : x)));
+  }, [setGiden]);
+  // bağlantıyı yokla: cevap (herhangi bir mesaj) gelmezse yarı açık soket sayılır, yenisi kurulur
+  const ping = useCallback(() => {
+    const w = ws.current;
+    if (!w || w.readyState !== WebSocket.OPEN || pingZamani.current) return;
+    pingZamani.current = Date.now();
+    try { w.send(JSON.stringify({ tip: 'ping', id: String(pingZamani.current) })); } catch {}
+  }, []);
+  const gidenSifirla = useCallback(() => {
+    // soket değişiyor: onayı beklenenler yeni sokette yeniden yollanır (servis aynı kimliği iki kez işlemez)
+    pingZamani.current = 0;
+    setGiden((l) => (l.some((x) => x.durum === 'gonderiliyor')
+      ? l.map((x) => (x.durum === 'gonderiliyor' ? { ...x, durum: 'bekliyor' } : x)) : l));
+  }, [setGiden]);
   const liste = useRef<FlatList<Mesaj>>(null);
   // cevap tutucusu: son = gelen tam metin, goster = ekranda açılan uzunluk (senkronda ses çaldıkça ilerler)
   type Tutucu = { id: string | null; ofset: number; son: string; goster: number; olusma: number };
@@ -513,8 +577,35 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         if (ses.aktifMi) ses.sustur();
         setSesKapali(false);   // yeni turun sesi yeniden çalabilir
         hepsiniAc();
-        setMesajlar((m) => [...m, { id: yeniId(), tur: 'ben', metin: o.metin ?? '', zaman: Date.now() }]);
+        {
+          // telefondan giden mesaj: aynı kimlikli balon zaten varsa (onay önce geldi) yinelenmez
+          const gid = typeof o.gid === 'string' && o.gid ? o.gid : null;
+          setMesajlar((m) => (gid && m.some((x) => x.id === gid)
+            ? m.map((x) => (x.id === gid ? { ...x, metin: o.metin ?? x.metin } : x))
+            : [...m, { id: gid ?? yeniId(), tur: 'ben', metin: o.metin ?? '', zaman: Date.now() }]));
+          if (gid) setGiden((l) => (l.some((x) => x.gid === gid) ? l.filter((x) => x.gid !== gid) : l));
+        }
         cevap.current = yeniTutucu(); break;
+      case 'alindi': {
+        // servis mesajı aldı (ack)
+        const gid = String(o.id ?? '');
+        const x = gidenRef.current.find((y) => y.gid === gid);
+        if (!x) break;
+        if (o.sonuc === 'dolu' || o.sonuc === 'alinamadi') {
+          setGiden((l) => l.map((y) => (y.gid === gid
+            ? { ...y, durum: 'hata', neden: o.sonuc === 'dolu' ? 'sıra dolu' : 'Paşam şu an alamadı' } : y)));
+        } else if (o.sonuc === 'basladi') {
+          // tur hemen başladı: balon sohbete geçer ('kullanici' gelince yinelenmez)
+          setMesajlar((m) => (m.some((y) => y.id === gid) ? m : [...m, { id: gid, tur: 'ben', metin: x.metin, zaman: x.olusma }]));
+          setGiden((l) => l.filter((y) => y.gid !== gid));
+        } else if (x.tip === 'ses_kaydi') {
+          setGiden((l) => l.filter((y) => y.gid !== gid));   // yazıya çevrilince 'kullanici' / sıra balonu olarak gelir
+        } else {
+          // sıraya girdi: 'sira' listesi gelince onun soluk balonu gösterir
+          setGiden((l) => l.map((y) => (y.gid === gid ? { ...y, durum: 'iletildi', onay: Date.now() } : y)));
+        }
+        break;
+      }
       case 'cevap': {
         const tam: string = o.metin ?? '';
         c.son = tam;
@@ -570,7 +661,13 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         bekleyenSecenek.current = l; secenekKontrol();   // yazı hâlâ açılıyorsa (senkron) açılınca görünür
         break;
       }
-      case 'sira': setSira(Array.isArray(o.liste) ? o.liste : []); break;
+      case 'sira': {
+        const l = Array.isArray(o.liste) ? o.liste : [];
+        setSira(l);
+        const g = new Set(l.map((x: any) => x?.gid).filter(Boolean));
+        if (g.size) setGiden((k) => (k.some((y) => g.has(y.gid)) ? k.filter((y) => !g.has(y.gid)) : k));
+        break;
+      }
       case 'islem': setIslem(!!o.acik); break;
       case 'ses_uretim': setUretilenMetin(typeof o.metin === 'string' && o.metin.trim() ? o.metin.trim() : null); break;
       case 'ses':
@@ -595,7 +692,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         setAjanAktif(!!o.aktif);
         break;
     }
-  }, [ses, yaziAc, hepsiniAc, secenekKontrol, setSesKapali]);
+  }, [ses, yaziAc, hepsiniAc, secenekKontrol, setSesKapali, setGiden]);
 
   // bağlantı + otomatik yeniden bağlanma
   useEffect(() => {
@@ -605,15 +702,21 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
       setDurum('baglaniyor');
       const w = new WebSocket(adres);
       ws.current = w;
-      w.onmessage = (e) => { try { isle(JSON.parse(String(e.data))); } catch {} };
+      w.onmessage = (e) => {
+        if (ws.current === w) { sonAlinan.current = Date.now(); pingZamani.current = 0; }   // her gelen mesaj: bağlantı canlı
+        try { isle(JSON.parse(String(e.data))); } catch {}
+      };
       w.onopen = () => {
+        sonAlinan.current = Date.now(); pingZamani.current = 0;
         w.send(JSON.stringify({ tip: 'uygulama_durumu', onde: AppState.currentState === 'active' }));
         w.send(JSON.stringify({ tip: 'yetenek', wav: true, iphone_sesi: true }));   // sesi iPhone'un kendisi okusun
         pushTokenAl().then((t) => { if (t && w.readyState === WebSocket.OPEN) w.send(JSON.stringify({ tip: 'push_kayit', token: t })); });
         w.send(JSON.stringify({ tip: 'notlar' }));
+        gidenYolla();   // kopukken yazılan / onayı gelmeyen mesajlar
       };
       w.onclose = (e) => {
         if (kapandi) return;
+        gidenSifirla();
         setDurum('kopuk'); setOkunanId(null); setIslem(false); setUretilenMetin(null);
         if (e.code === 4401) { Alert.alert('Jeton hatalı', 'Bağlantı kodunu yeniden gir.'); cikis(); return; }
         zamanlayici = setTimeout(baglan, 3000);
@@ -623,13 +726,44 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
     yenidenBaglan.current = () => {
       if (kapandi) return;
       const eski = ws.current;
-      if (eski) { eski.onclose = null; eski.onmessage = null; try { eski.close(); } catch {} }
+      if (eski) { eski.onclose = null; eski.onmessage = null; eski.onopen = null; try { eski.close(); } catch {} }
       clearTimeout(zamanlayici);
+      gidenSifirla();
+      sonYenileme.current = Date.now();
       baglan();
     };
     baglan();
     return () => { kapandi = true; clearTimeout(zamanlayici); ws.current?.close(); };
-  }, [adres, isle, cikis]);
+  }, [adres, isle, cikis, gidenYolla, gidenSifirla]);
+
+  // giden kuyruğu + bağlantı bekçisi: onay gelmeyeni yeniden yolla, ping'e cevap yoksa yeniden bağlan
+  useEffect(() => {
+    const z = setInterval(() => {
+      const simdi = Date.now();
+      let yenile = false;
+      let yeniden = false;
+      setGiden((l) => {
+        let degisti = false;
+        const yeni = l.flatMap((x): Giden[] => {
+          if (x.durum === 'gonderiliyor' && simdi - x.sonDeneme > x.bekleme) {
+            degisti = true;
+            if (x.deneme >= AZAMI_DENEME) return [{ ...x, durum: 'hata' }];
+            yenile = true; yeniden = true;
+            return [{ ...x, durum: 'bekliyor' }];
+          }
+          if (x.durum === 'bekliyor' && simdi - x.olusma > KUYRUK_OMRU) { degisti = true; return [{ ...x, durum: 'hata' }]; }
+          if (x.durum === 'iletildi' && simdi - (x.onay ?? 0) > 8000) { degisti = true; return []; }   // sıra balonu gelmiş olmalı
+          return [x];
+        });
+        return degisti ? yeni : l;
+      });
+      if (pingZamani.current && simdi - pingZamani.current > PING_SURESI) { pingZamani.current = 0; yenile = true; }
+      else if (AppState.currentState === 'active' && simdi - sonAlinan.current > 25000) ping();   // uzun sessizlik: yokla
+      if (yenile && simdi - sonYenileme.current > 3000) yenidenBaglan.current();
+      else if (yeniden) gidenYolla();
+    }, 1000);
+    return () => clearInterval(z);
+  }, [setGiden, gidenYolla, ping]);
 
   useEffect(() => {
     // ön planda oturumu aktif tut: oynatıcı çalmasa da ses tuşları medya sesine bağlanır
@@ -646,11 +780,17 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         // öne gelince sohbeti sunucudaki güncel hâliyle eşitle (servis yalnız tur sürmüyorsa yollar)
         if (onde) ws.current.send(JSON.stringify({ tip: 'tazele' }));
       }
+      // arka plandan dönünce: soket yarı açık kalmış olabilir (iOS askıya aldı, ağ değişti) → hemen yokla
+      if (onde) {
+        const w = ws.current;
+        if (!w || w.readyState === WebSocket.CLOSED || w.readyState === WebSocket.CLOSING) yenidenBaglan.current();
+        else ping();
+      }
     });
     const a = Keyboard.addListener('keyboardWillShow', () => setKlavye(true));
     const k = Keyboard.addListener('keyboardWillHide', () => setKlavye(false));
     return () => { a.remove(); k.remove(); d.remove(); };
-  }, []);
+  }, [ping]);
 
   const gonder = (m: object) => {
     if (ws.current?.readyState === WebSocket.OPEN) ws.current.send(JSON.stringify(m));
@@ -664,8 +804,23 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
     if ((!t && !hazirEkler.length) || ekYukleniyor) return;
     // meşgulken mesaj serviste sıraya girer: o an okunan cevabı kesme (yeni tur başlayınca 'kullanici' ile susar)
     if (!mesgul) ses.sustur();
-    gonder({ tip: 'yaz', metin: t, ekler: hazirEkler.map((e) => e.oge!.id), kaynak: 'telefon' });
+    const ekIdleri = hazirEkler.map((e) => e.oge!.id);
+    gidenEkle('yaz', { metin: t, ekler: ekIdleri, kaynak: 'telefon' }, t || `📎 ${ekIdleri.length} dosya`);
     setYazi(''); setEkler([]);
+  };
+  // mesaj hemen sohbette (giden balonu) görünür; bağlantı varsa yollanır, yoksa kuyrukta bekler
+  const gidenEkle = (tip: Giden['tip'], govde: Record<string, unknown>, metin: string, bekleme = ONAY_SURESI) => {
+    const x: Giden = { gid: gidenKimlik(), tip, govde, metin, durum: 'bekliyor', olusma: Date.now(), deneme: 0, sonDeneme: 0, bekleme };
+    setGiden((l) => [...l, x]);
+    gidenYolla();
+    if (Date.now() - sonAlinan.current > 15000) ping();   // uzun süredir ses yoksa bağlantıyı da yokla
+  };
+  const tekrarDene = (gid: string) => {
+    Haptics.selectionAsync();
+    setGiden((l) => l.map((y) => (y.gid === gid ? { ...y, durum: 'bekliyor', deneme: 0, olusma: Date.now(), neden: undefined } : y)));
+    const w = ws.current;
+    if (!w || w.readyState === WebSocket.CLOSED || w.readyState === WebSocket.CLOSING) yenidenBaglan.current();
+    else { gidenYolla(); ping(); }
   };
 
   // ---- dosya ekleme: galeri / kamera / dosyalar → Mac'e yükle ----
@@ -755,7 +910,8 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
     const f = new File(uri);
     if (gonderilsin) {
       const veri = await f.base64();
-      gonder({ tip: 'ses_kaydi', veri, bicim: 'm4a', kaynak: 'telefon' });
+      // büyük ses dosyası yavaş ağda geç yüklenir: onay süresi boyla uzar
+      gidenEkle('ses_kaydi', { veri, bicim: 'm4a', kaynak: 'telefon' }, '🎤 Sesli mesaj', ONAY_SURESI + Math.min(40000, veri.length / 50));
     }
     try { f.delete(); } catch {}
   };
@@ -1203,7 +1359,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         <MedyaArsivi liste={medyalar} ws={adres} ac={setAcikMedya} sil={(id) => gonder({ tip: 'medya_sil', id })} />
       ) : (
         <View style={{ flex: 1 }} onLayout={(e) => setAlanBoy(e.nativeEvent.layout.height)}>
-          {mesajlar.length === 0 && !sira.length ? (
+          {mesajlar.length === 0 && !sira.length && !giden.length ? (
             <Text style={[s.bos, { marginTop: klavye ? 40 : 170 }]}>Ne var patron? Yaz ya da mikrofona bas.</Text>
           ) : (
             // ters liste: sohbet açılınca doğrudan en son mesaj görünür (yukarıdan aşağı kaydırma yok)
@@ -1216,7 +1372,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
               extraData={`${okunanId}|${canliId}|${bekleyenId}`}
               contentContainerStyle={{ padding: 12, gap: 8 }}
               // ters listede başlık en altta: sırada bekleyen mesajlar son mesajın altında soluk balon olarak
-              ListHeaderComponent={sira.length ? (
+              ListHeaderComponent={sira.length || giden.length ? (
                 <View style={{ gap: 8, marginTop: 8 }}>
                   {sira.map((x) => (
                     <View key={x.id}>
@@ -1228,6 +1384,27 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
                         <Text style={[s.balon, s.benBalon, s.siraBalon, { flexShrink: 1 }]}>{x.metin}</Text>
                       </View>
                       <Text style={s.siraEtiket}>sırada{x.kaynak && x.kaynak !== 'telefon' ? ` · ${x.kaynak === 'mac' ? "Mac'ten" : x.kaynak === 'carplay' ? "CarPlay'den" : x.kaynak}` : ''}</Text>
+                    </View>
+                  ))}
+                  {/* giden mesajlar: servis onaylayana kadar durumuyla; gönderilemeyene dokununca tekrar denenir */}
+                  {giden.map((x) => (
+                    <View key={x.gid}>
+                      <View style={[s.siraSatir, { paddingLeft: 48 }]}>
+                        {x.durum === 'hata' && (
+                          <Pressable style={s.siraSil} hitSlop={8} accessibilityLabel="Mesajı sil"
+                            onPress={() => { Haptics.selectionAsync(); setGiden((l) => l.filter((y) => y.gid !== x.gid)); }}>
+                            <Ikon ad="kapat" boyut={14} renk="#fff" kalin={2.5} />
+                          </Pressable>
+                        )}
+                        <Pressable style={{ flexShrink: 1 }} disabled={x.durum !== 'hata'} onPress={() => tekrarDene(x.gid)}
+                          accessibilityLabel={x.durum === 'hata' ? 'Gönderilemedi, tekrar dene' : undefined}>
+                          <Text style={[s.balon, s.benBalon, x.durum === 'hata' ? s.gidenHata : x.durum !== 'iletildi' && s.gidenBalon]}>{x.metin}</Text>
+                        </Pressable>
+                      </View>
+                      <Text style={[s.siraEtiket, x.durum === 'hata' ? s.gidenHataEtiket : s.gidenEtiket]}>
+                        {x.durum === 'bekliyor' ? 'bağlantı bekleniyor…' : x.durum === 'gonderiliyor' ? 'gönderiliyor…'
+                          : x.durum === 'iletildi' ? 'iletildi ✓' : `${x.neden ? `${x.neden} · ` : ''}gönderilemedi · dokun, tekrar dene`}
+                      </Text>
                     </View>
                   ))}
                 </View>
@@ -1454,6 +1631,10 @@ const s = StyleSheet.create({
   siraSatir: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 8 },
   siraBalon: { opacity: 0.55, borderStyle: 'dashed', borderWidth: 1, borderColor: 'rgba(255,255,255,0.5)' },
   siraEtiket: { color: '#ffc726', fontSize: 11.5, textAlign: 'right', marginTop: 2 },
+  gidenBalon: { opacity: 0.7 },
+  gidenHata: { opacity: 0.85, borderWidth: 1, borderColor: '#ef4444' },
+  gidenEtiket: { color: '#9a9aa0' },
+  gidenHataEtiket: { color: '#ef4444' },
   siraSil: { width: 26, height: 26, borderRadius: 13, backgroundColor: '#2a2a2e', alignItems: 'center', justifyContent: 'center' },
   kayitBuyuk: { transform: [{ scale: 1.25 }] },
   ikon: { color: '#fff', fontSize: 20 },

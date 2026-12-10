@@ -708,7 +708,8 @@ SIRA_SINIR = 20
 
 
 def sira_disari():
-    return [{"id": x["id"], "metin": x["gorunen"], "kaynak": x["kaynak"], "zaman": x["zaman"]} for x in sira]
+    return [{"id": x["id"], "metin": x["gorunen"], "kaynak": x["kaynak"], "zaman": x["zaman"],
+             **({"gid": x["gid"]} if x.get("gid") else {})} for x in sira]
 
 
 def sira_yayinla():
@@ -721,26 +722,30 @@ def mesgul_mu():
     return bool(sira) or baslatilan[0] > 0 or (beyin.kilit.locked() and not beyin.ses_bekliyor)
 
 
-def kullanici_mesaji(metin, k, hedef, sesli, ekler=(), sirala=False):
+def kullanici_mesaji(metin, k, hedef, sesli, ekler=(), sirala=False, gid=None):
     """Bütün kullanıcı mesajları buradan geçer: boştaysa hemen sorulur, meşgulse sıraya girer.
-    hedef: sesin çalınacağı yer (mac/telefon); k: kaynak (telefon/carplay/mac)."""
+    hedef: sesin çalınacağı yer (mac/telefon); k: kaynak (telefon/carplay/mac).
+    gid: istemcinin verdiği mesaj kimliği ('kullanici' / 'sira' yayınlarında geri gider, telefon balonunu eşler).
+    Dönüş: "basladi" | "sirada" | "dolu"."""
     ekler = list(ekler)
     notlar_ = [f"[Kullanıcı telefondan dosya ekledi: {o['ad']} ({o['tur']}, {o['boyut'] // 1024} KB). Tam yolu: {o['yol']}]"
                for o in ekler]
     is_ = {"id": os.urandom(5).hex(), "metin": metin, "gorunen": (metin if metin else "") +
            (f" 📎{len(ekler)}" if ekler else ""), "kaynak": k, "hedef": hedef,
-           "etiket": kaynak_etiketi(k, sesli), "ekler": ekler, "notlar": notlar_, "zaman": int(time.time())}
+           "etiket": kaynak_etiketi(k, sesli), "ekler": ekler, "notlar": notlar_, "zaman": int(time.time()),
+           "gid": gid}
     if sirala or mesgul_mu():
         if len(sira) >= SIRA_SINIR:
-            gonder(tip="bilgi", metin="Sıra dolu, önce bekleyenler bitsin."); return
+            gonder(tip="bilgi", metin="Sıra dolu, önce bekleyenler bitsin."); return "dolu"
         sira.append(is_)
         # sesli mesaj yazıya çevrilip sıraya girdiyse "yazıya çeviriyor"da takılı kalmasın (sira_isle onu bekler)
         if durum["ad"] == "yaziya_ceviriyor" and not beyin.kilit.locked(): durum_ayarla("bekliyor")
         print(f"[sira] eklendi ({len(sira)}): {metin[:60]!r} kaynak={k}", flush=True)
         sira_yayinla()
-        return
+        return "sirada"
     baslatilan[0] += 1
     asyncio.create_task(_sira_calistir(is_, baslatildi=True))
+    return "basladi"
 
 
 async def _sira_calistir(is_, baslatildi=False):
@@ -751,7 +756,7 @@ async def _sira_calistir(is_, baslatildi=False):
         gonder(tip="medya", oge=medya_disari(o))
     beyin.notlar.extend(is_["notlar"])
     try:
-        await beyin.sor(is_["metin"], kaynak=is_["hedef"], etiket=is_["etiket"])
+        await beyin.sor(is_["metin"], kaynak=is_["hedef"], etiket=is_["etiket"], gid=is_.get("gid"))
     except Exception:
         traceback.print_exc()
 
@@ -1470,7 +1475,7 @@ class Beyin:
             self._durum("konusuyor"); await asyncio.sleep(0.2)
         if tur == self.tur: durum_ayarla("bekliyor")
 
-    async def sor(self, soru, kaynak="mac", etiket=None):
+    async def sor(self, soru, kaynak="mac", etiket=None, gid=None):
         """etiket: Paşam'a giden mesajın başına eklenen "[Kaynak: ...]" (balonda/geçmişte görünmez)."""
         self.k.hedef = kaynak
         # Önceki cevap hâlâ akıyorsa onu kes: iki tur aynı kuyruktan okursa metinler karışıyor,
@@ -1483,6 +1488,7 @@ class Beyin:
         async with self.kilit:
             self.tur += 1
             self.etiket = etiket
+            self.gid = gid
             benim = self.tur
             try:
                 return await self._sor(soru, benim)
@@ -1495,7 +1501,8 @@ class Beyin:
         self.ses_bekliyor = False
         if not tekrar:
             self._secenek([])
-            self._gonder(tip="kullanici", metin=soru)
+            gid = getattr(self, "gid", None)
+            self._gonder(tip="kullanici", metin=soru, **({"gid": gid} if gid else {}))
             self._onceki_oturum = self.oturum
         self._durum("dusunuyor")
         self._islem(True)
@@ -2019,9 +2026,27 @@ async def telefon_baglanti(ws):
     telefonlar.add(ws); telefon_onde[ws] = True
     try:
         await baglanti(ws, telefon=True)
+    except websockets.exceptions.ConnectionClosed:
+        pass   # baglanti() zaten tek satır yazdı; websockets "connection handler failed" traceback'i basmasın
     finally:
         telefonlar.discard(ws); telefon_onde.pop(ws, None); telefon_yetenek.pop(ws, None); arac_baglantilari.discard(ws)
         await mac_ekran.durdur(ws, bildir=False)   # telefon koptu: Mac Ekranı akışı da dursun
+
+
+alinan_kimlikler = {}   # istemci mesaj kimliği (gid) → sonuç; telefon yeniden yollarsa ikinci kez işlenmez
+ALINAN_SINIR = 500
+
+
+def kimlik_kaydet(gid, sonuc):
+    alinan_kimlikler[gid] = sonuc
+    while len(alinan_kimlikler) > ALINAN_SINIR:
+        alinan_kimlikler.pop(next(iter(alinan_kimlikler)))
+
+
+async def onayla(ws, gid, sonuc):
+    """Telefona 'mesajın elime geçti' onayı (ack). Telefon onay gelmezse yeniden bağlanıp tekrar yollar."""
+    if not gid: return
+    await ws.send(json.dumps({"tip": "alindi", "id": gid, "sonuc": sonuc}))
 
 
 async def okuma_izle(ws, mid, nesil):
@@ -2038,20 +2063,29 @@ async def okuma_izle(ws, mid, nesil):
 async def baglanti(ws, telefon=False):
     kaynak = "telefon" if telefon else "mac"
     istemciler.add(ws)
-    await ws.send(json.dumps({"tip": "ajanlar", "adlar": [a.get("ad", "ajan") for a in ajan_durumu["liste"]]},
-                             ensure_ascii=False))
-    await ws.send(json.dumps({"tip": "gecmis", "mesajlar": gorunur_gecmis(gecmis.mesajlar)}, ensure_ascii=False))
-    await ws.send(json.dumps({"tip": "durum", "durum": durum["ad"]}))
-    await ws.send(json.dumps({"tip": "islem", "acik": islem_durumu["acik"]}))
-    if kota: await ws.send(json.dumps({"tip": "kota", **kota}))
-    await ws.send(json.dumps({"tip": "sessiz", "acik": SESSIZ[kaynak]}))
-    await ws.send(json.dumps({"tip": "sira", "liste": sira_disari()}, ensure_ascii=False))
-    if son_secenekler and durum["ad"] in ("bekliyor", "konusuyor"):   # seçenekler ses sürerken de geçerli
-        await ws.send(json.dumps({"tip": "secenekler", "secenekler": son_secenekler}, ensure_ascii=False))
     try:
+        await ws.send(json.dumps({"tip": "ajanlar", "adlar": [a.get("ad", "ajan") for a in ajan_durumu["liste"]]},
+                                 ensure_ascii=False))
+        await ws.send(json.dumps({"tip": "gecmis", "mesajlar": gorunur_gecmis(gecmis.mesajlar)}, ensure_ascii=False))
+        await ws.send(json.dumps({"tip": "durum", "durum": durum["ad"]}))
+        await ws.send(json.dumps({"tip": "islem", "acik": islem_durumu["acik"]}))
+        if kota: await ws.send(json.dumps({"tip": "kota", **kota}))
+        await ws.send(json.dumps({"tip": "sessiz", "acik": SESSIZ[kaynak]}))
+        await ws.send(json.dumps({"tip": "sira", "liste": sira_disari()}, ensure_ascii=False))
+        if son_secenekler and durum["ad"] in ("bekliyor", "konusuyor"):   # seçenekler ses sürerken de geçerli
+            await ws.send(json.dumps({"tip": "secenekler", "secenekler": son_secenekler}, ensure_ascii=False))
         async for veri in ws:
-            m = json.loads(veri)
+            try: m = json.loads(veri)
+            except ValueError: continue
+            if not isinstance(m, dict): continue
             tip = m.get("tip")
+            if tip == "ping":
+                # telefon öne gelince / sessizlikte yoklar: yarı açık soketi yakalar
+                await ws.send(json.dumps({"tip": "pong", "id": m.get("id")})); continue
+            gid = str(m.get("id"))[:64] if tip in ("yaz", "ses_kaydi") and m.get("id") else None
+            if gid and gid in alinan_kimlikler:
+                # aynı mesaj yeniden geldi (onay yolda kaybolmuş): yeniden işleme, yalnız onayı tekrarla
+                await onayla(ws, gid, alinan_kimlikler[gid]); continue
             if isinstance(tip, str) and tip.startswith("ekran_"):
                 # Mac Ekranı: yalnız jetonla doğrulanmış telefon kapısında; CarPlay bağlıyken kapalı
                 if telefon:
@@ -2076,8 +2110,12 @@ async def baglanti(ws, telefon=False):
                     kullanici_mesaji(metin, "mac", "mac", sesli=True)
                 else:
                     gonder(tip="bilgi", metin="Bir şey duyamadım."); durum_ayarla("bekliyor")
+            elif tip == "ses_kaydi" and gid and not (m.get("veri") and (durum["ad"] in ("bekliyor", "konusuyor") or mesgul_mu())):
+                # şu an alınamıyor (Mac mikrofonu açık / yazıya çevriliyor): sessizce düşmesin, telefon "gönderilemedi" göstersin
+                await onayla(ws, gid, "alinamadi")
             elif tip == "ses_kaydi" and m.get("veri") and (durum["ad"] in ("bekliyor", "konusuyor") or mesgul_mu()):
                 k = kaynak_bul(m, ws, telefon)
+                if gid: kimlik_kaydet(gid, "alindi"); await onayla(ws, gid, "alindi")
                 if mesgul_mu():
                     # Paşam meşgul: durumu bozmadan yazıya çevir, sıraya koy
                     ses = await asyncio.to_thread(ses_dosyasindan, m["veri"], m.get("bicim", "m4a"))
@@ -2098,8 +2136,12 @@ async def baglanti(ws, telefon=False):
                 # meşgulken de kabul edilir: sıraya girer (kullanici_mesaji)
                 ekler = [o for o in (medya_bul(i) for i in (m.get("ekler") or [])) if o]
                 metin = m.get("metin", "").strip() or "Bunu gönderdim, bir bak."
-                kullanici_mesaji(metin, kaynak_bul(m, ws, telefon), kaynak, sesli=bool(m.get("sesli")), ekler=ekler,
-                                 sirala=durum["ad"] in ("dinliyor", "yaziya_ceviriyor"))   # Mac mikrofonu açıkken araya girmesin
+                sonuc = kullanici_mesaji(metin, kaynak_bul(m, ws, telefon), kaynak, sesli=bool(m.get("sesli")), ekler=ekler,
+                                         sirala=durum["ad"] in ("dinliyor", "yaziya_ceviriyor"),   # Mac mikrofonu açıkken araya girmesin
+                                         gid=gid)
+                if gid:
+                    if sonuc != "dolu": kimlik_kaydet(gid, sonuc)   # sıra doluysa telefon sonra yeniden deneyebilsin
+                    await onayla(ws, gid, sonuc)
             elif tip == "sira_iptal" and m.get("id"):
                 sira_iptal(str(m["id"]))
             elif tip == "soyle" and durum["ad"] == "bekliyor" and m.get("metin", "").strip() and not telefon_kullaniliyor():
@@ -2221,6 +2263,11 @@ async def baglanti(ws, telefon=False):
                     elif tip == "not_sil": notlar.not_sil(m.get("id", ""))
                 except Exception: traceback.print_exc()
                 await asyncio.to_thread(notlar_yayinla)
+    except websockets.exceptions.ConnectionClosedError as e:
+        # telefon askıya alındı / ağ değişti: olağan durum, traceback yok
+        print(f"[baglanti] {kaynak} bağlantısı koptu: {e}", flush=True)
+    except websockets.exceptions.ConnectionClosedOK:
+        pass
     finally:
         istemciler.discard(ws)
 
