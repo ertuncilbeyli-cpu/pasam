@@ -58,8 +58,8 @@ final class CarPlaySahne: UIResponder, CPTemplateApplicationSceneDelegate {
   }
 
   @available(iOS 26.4, *)
-  /// CarPlay bu şablonda en çok 2 düğme gösteriyor: beklerken [Konuş, Sohbetler], dinlerken/düşünürken/konuşurken
-  /// [Dur, Sohbetler] (Dur: dinlemeyi ya da Paşam'ın cevabını keser, Mac'teki Paşam'ın durdurma tuşu gibi).
+  /// CarPlay bu şablonda en çok 2 düğme gösteriyor: beklerken [Konuş, Sohbetler], dinlerken [Dur, Gönder],
+  /// düşünürken/konuşurken [Dur, Sohbetler] (Dur: dinlemeyi ya da Paşam'ın cevabını keser, Mac'teki Paşam'ın durdurma tuşu gibi).
   private func dugmeler(_ durum: String) -> [CPButton] {
     let mesgul = ["dinliyor", "dusunuyor", "konusuyor"].contains(durum)
     let konus: CPButton
@@ -69,6 +69,12 @@ final class CarPlaySahne: UIResponder, CPTemplateApplicationSceneDelegate {
     } else {
       konus = CPButton(image: CarPlayKafa.simge("mic.fill")) { _ in Task { @MainActor in PasamArac.ortak.konus() } }
       konus.title = "Konuş"
+    }
+    if durum == "dinliyor" {
+      // dinlerken: konuşmanın bittiği algılanmasa da elle gönderilebilsin
+      let gonder = CPButton(image: CarPlayKafa.simge("paperplane.fill")) { _ in Task { @MainActor in PasamArac.ortak.simdiGonder() } }
+      gonder.title = "Gönder"
+      return [konus, gonder]
     }
     let liste = CPButton(image: CarPlayKafa.simge("list.bullet")) { [weak self] _ in
       Task { @MainActor in self?.sohbetListesiniAc() }
