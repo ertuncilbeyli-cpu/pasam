@@ -27,8 +27,8 @@ DURUM_ARALIK = 12.0        # durum değişikliği güncellemeleri arası en az
 OLCUM_ARALIK = 45.0        # yalnız Mac ölçümü değişince
 NABIZ = 240.0              # hiçbir şey değişmese de (bayat tarihi uzasın)
 BAYAT = 360                # bu kadar sn haber gelmezse telefonda "Mac'e ulaşılamıyor"
-YENILE = 7 * 3600 + 30 * 60   # kalıcı modda etkinlik bu yaşa gelince yenisiyle değiştir (iOS sınırı ~8 sa)
-YENIDEN_BEKLE = 300.0      # kalıcı modda etkinlik telefonda kapanırsa/başlatma tutmazsa yeniden açma aralığı
+YENILE = 4 * 3600   # kalıcı modda etkinlik bu yaşa gelince yenisiyle değiştir (iOS sınırı ~8 sa)
+YENIDEN_BEKLE = 60.0      # kalıcı modda etkinlik telefonda kapanırsa/başlatma tutmazsa yeniden açma aralığı
 
 _kilit = threading.RLock()
 _v = {"acik": True, "izin": True, "kalici": False, "etk_basla": 0.0, "baslat": {}, "etkinlik": {}}   # token → {"ortam": "prod"|"sandbox"}
