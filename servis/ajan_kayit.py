@@ -12,7 +12,7 @@ SILINEN = KOK / "ajan-silinen.json"   # kullanıcının sildiği ajan kayıtlar�
 CIKTI = KOK / "ajanlar" / "cikti"
 PROJELER = Path.home() / ".claude" / "projects"
 SINIR = 400   # en çok bu kadar ajan çalışması hatırlanır
-BITEN_SAAT = 2   # biten (bitti/hata/yerine geçildi) ajan bu kadar saat sonra listeden arşive alınır (kilitli olmayan)
+BITEN_SAAT = 6   # biten (bitti/hata/yerine geçildi), kilitli olmayan ajan bu kadar saat kullanılmazsa doğrudan silinir (Çöp Kutusu; arşiv yok)
 SIL_GUN = 7   # arşivde bu kadar gün hiç kullanılmayan (sürdürülmez, açılmaz, kilitlenmez) ajan Çöp Kutusu'na taşınır
 ARSIV_GUN = 3   # bu kadar gün kullanılmayan, adı kullanıcıca verilmemiş ajan otomatik arşivlenir
 # Bir "ajan" = bir Claude Code oturumu: aynı oturumu sürdüren her çalışma (ajan.py --oturum / --surdur) aynı ajandır.
@@ -292,17 +292,15 @@ def sil(kimlik):
 
 
 def biten_temizle(saat=BITEN_SAAT):
-    """İşi biteli `saat` saatten fazla olan, kilitli olmayan ajanları ajan listesinden kaldırır = arşive alır
-    (kayıtlar, çıktı dosyaları ve Claude oturum kayıtları yerinde kalır; --oturum ile sürdürülebilir, arşivden
-    geri getirilebilir). Çalışan ajana (herhangi bir çalışması bitmemiş) dokunulmaz. Dönüş: arşive alınan sayısı."""
+    """Biteli/kullanılmayalı `saat` saatten fazla olan, kilitli olmayan ajanları SİLER (arşiv yok): sil() ile çıktı
+    dosyaları ~/.Trash'e, kayıtlar ajan-silinen.json'a gider; Claude oturum kaydına dokunulmaz. Arşivde kalmış eskiler
+    de silinir. Çalışan ve kilitli ajana dokunulmaz. Dönüş: silinen ajan sayısı."""
     liste = liste_al()
     sinir, n = time.time() - saat * 3600, 0
     for calismalar in _gruplar(liste).values():
-        if any(x.get("arsiv") or x.get("kilitli") or x.get("bitis") is None for x in calismalar): continue
-        if max(_son_zaman(x) for x in calismalar) >= sinir: continue
-        for x in calismalar: x["arsiv"] = int(time.time())
-        n += 1
-    if n: _kaydet(liste)
+        if any(x.get("kilitli") or x.get("bitis") is None for x in calismalar): continue
+        if max(max(_son_zaman(x), int(x.get("son_acilis") or 0)) for x in calismalar) >= sinir: continue
+        if sil(calismalar[-1]["id"]): n += 1
     return n
 
 

@@ -2,7 +2,7 @@
 """Paşam'ın arka plan ajanı başlatıcısı.
 kullanım: ajan.py "<kısa ad>" <çalışma klasörü> <görev dosyası> [--model M] [--efor E] [--devam] [--surdur] [--kilitli]
   --sessiz: bitince Paşam tur açıp konuşmaz (gece bakımı gibi rutinler); iş defterine yine yazılır.
-  --kilitli: kalıcı ajan; biten ajanlar 2 saat sonra listeden otomatik kaldırılır, kilitli olan kalır (kullanıcı kilidi listeden açabilir).
+  --kilitli: kalıcı ajan; biten ajanlar 6 saat kullanılmazsa otomatik silinir (Çöp Kutusu), kilitli olan kalır (kullanıcı kilidi listeden açabilir).
   --devam: aynı klasördeki son ajan konuşmasını sürdürür (claude --continue).
   --surdur: aynı adlı son ajanın konuşmasını sürdürür (yoksa yeni ajan açar; klasörü o ajanınki olur).
   --oturum <kimlik>: belirli bir konuşmayı sürdürür (o oturumun hâlâ çalışan süreci varsa düzgünce durdurulup
@@ -39,7 +39,7 @@ a.add_argument("--devam", action="store_true")
 a.add_argument("--oturum", help="belirli bir Claude Code oturumunu sürdür (claude --resume)")
 a.add_argument("--surdur", action="store_true", help="aynı adlı son ajanı sürdür")
 a.add_argument("--konu", help="listede görünecek kısa konu")
-a.add_argument("--kilitli", action="store_true", help="kalıcı ajan: biten ajanlar gibi 2 saat sonra otomatik temizlenmez")
+a.add_argument("--kilitli", action="store_true", help="kalıcı ajan: biten ajanlar gibi 6 saat sonra otomatik silinmez")
 a.add_argument("--add-dir", action="append", default=[])
 a.add_argument("--sessiz", action="store_true", help="bitince Paşam tur açıp konuşmaz (gece bakımı gibi); yalnız iş defterine yazılır")
 g = a.parse_args()

@@ -147,7 +147,7 @@ Kurallar:
   * zor kod (mimari, karmaşık hata ayıklama, çok dosyalı büyük değişiklik) → --model opus --efor medium;
     çok zor ya da kritikse --efor high. Emin değilsen sonnet + medium. Kullanıcı model/efor söylerse ona uy.
  
-  Biten ajanlar 2 saat sonra listeden kendiliğinden kaldırılır (arşive gider, silinmez); kullanıcı "kalıcı ajan" /
+  Biten ajanlar 6 saat kullanılmazsa kendiliğinden silinir (Çöp Kutusu'na gider, arşiv yok); kullanıcı "kalıcı ajan" /
   "silinmesin" derse ajan.py'ye --kilitli ekle (kilitli ajan temizlenmez; kullanıcı listedeki kilit düğmesinden de açıp kapatır).
   Çalışan ajanı yeni talimatla sürdürmek için yalnız ajan.py ... --oturum <kimlik> yeter: eski süreci kendisi durdurur
   ve "yerine geçti" diye işaretler (eski çalışma için "bitti" turu açılmaz); elle kill ETME. AÇMADAN ÖNCE "{KOK}/ajan.py" --son ile son ajanlara bak:
@@ -2048,14 +2048,11 @@ async def ajan_izle():
     while True:
         try:
             if time.time() - son_arsiv > 600:
-                # biten ajanlar 2 saat sonra, adı verilmemiş eskiler 3 gün sonra listeden arşive alınır (silinmez,
-                # geri getirilebilir; kilitli ve çalışan ajana dokunulmaz)
+                # biten, kilitli olmayan ajan 6 saat kullanılmazsa doğrudan silinir (Çöp Kutusu; arşiv yok)
                 son_arsiv = time.time()
-                n = await asyncio.to_thread(ajan_kayit.biten_temizle) + await asyncio.to_thread(ajan_kayit.otomatik_arsivle)
-                sil_n = await asyncio.to_thread(ajan_kayit.arsiv_temizle)   # arşivde 1 hafta kullanılmayan: Çöp Kutusu'na
-                if sil_n: print(f"{sil_n} ajan arşivde 1 hafta kullanılmadığı için Çöp Kutusu'na taşındı", flush=True); n += sil_n
+                n = await asyncio.to_thread(ajan_kayit.biten_temizle)
                 if n:
-                    print(f"{n} ajan arşive alındı", flush=True)
+                    print(f"{n} ajan 6 saat kullanılmadığı için silindi (Çöp Kutusu)", flush=True)
                     veri = await ajan_listesi_json()
                     for w in list(istemciler): asyncio.create_task(_gonder(w, veri))
             for f in AJAN_DIZINI.glob("*.json"):
