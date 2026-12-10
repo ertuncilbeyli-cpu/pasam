@@ -26,10 +26,12 @@ struct AjanOzet: Identifiable, Equatable {
     var ozet: String        // son görevin sonuç özeti
     var adVerildi: Bool
     var arsiv: Bool
+    var modelEfor: String
 
     init?(_ d: [String: Any]) {
         guard let id = d["id"] as? String else { return nil }
         self.id = id
+        modelEfor = d["model_efor"] as? String ?? ""
         ad = d["ad"] as? String ?? "ajan"
         klasor = d["klasor"] as? String ?? ""
         aktif = d["aktif"] as? Bool ?? false
@@ -916,7 +918,7 @@ struct AjanListesi: View {
                             .foregroundColor(.white).lineLimit(1)
                         if a.adVerildi { Image(systemName: "pin.fill").font(.system(size: 8)).foregroundColor(.white.opacity(0.4)) }
                     }
-                    Text("\(a.aktif ? "çalışıyor" : "bitti") · \(Self.bicim.string(from: Date(timeIntervalSince1970: a.son)))\(a.klasor.isEmpty ? "" : " · \(a.klasor)")")
+                    Text("\(a.aktif ? "çalışıyor" : "bitti") · \(Self.bicim.string(from: Date(timeIntervalSince1970: a.son)))\(a.klasor.isEmpty ? "" : " · \(a.klasor)")\(a.modelEfor.isEmpty ? "" : " · \(a.modelEfor)")")
                         .font(.system(size: 10)).foregroundColor(a.aktif ? .green.opacity(0.8) : .white.opacity(0.45))
                     let ozet = a.ozet.isEmpty ? a.konu : a.ozet
                     if !ozet.isEmpty {

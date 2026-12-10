@@ -40,7 +40,7 @@ type Mesaj = { id: string; tur: 'ben' | 'o' | 'bilgi' | 'hata' | 'medya' | 'bagl
 // Tek sohbet var (sohbet listesi yok). Ajan = bir Claude Code oturumu; aynı oturumu sürdüren çalışmalar tek satır.
 type Ekran = 'sohbet' | 'medya' | 'ajanlar' | 'ajan' | 'notlar';
 type AjanOzet = { id: string; ad: string; klasor: string; basla?: number; bitis?: number | null; aktif: boolean; son: number; kayit: boolean;
-  konu?: string; ozet?: string; ad_verildi?: boolean; arsiv?: boolean; calisma?: number };
+  konu?: string; ozet?: string; ad_verildi?: boolean; arsiv?: boolean; calisma?: number; model_efor?: string };
 type AjanOlay = { tur: 'ben' | 'o' | 'arac' | 'sonuc' | 'bilgi'; metin: string; zaman?: number | null; hata?: boolean };
 // Öndeyken sessiz anahtarına uyar (iOS "ambient"). Arka plana geçerken "playback"e döner ki konuşma sürsün
 // (iOS'ta arka planda çalabilen mod sessiz anahtarını yok sayar; ikisi birden mümkün değil).
@@ -966,7 +966,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
           <View style={{ flex: 1 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>{item.ad_verildi ? <Ikon ad="sabit" boyut={14} renk={IKON_TURUNCU} /> : null}<Text style={[s.sohbetAd, item.ad_verildi && { fontWeight: '700' }]} numberOfLines={1}>{item.ad}</Text></View>
             <Text style={[s.sohbetAlt, item.aktif && { color: '#86efac' }]} numberOfLines={1}>
-              {item.aktif ? 'Çalışıyor' : 'Bitti'} · {onceYazi(item.son)}{item.klasor && item.klasor !== item.ad ? ` · ${item.klasor}` : ''}{(item.calisma ?? 1) > 1 ? ` · ${item.calisma} görev` : ''}
+              {item.aktif ? 'Çalışıyor' : 'Bitti'} · {onceYazi(item.son)}{item.klasor && item.klasor !== item.ad ? ` · ${item.klasor}` : ''}{(item.calisma ?? 1) > 1 ? ` · ${item.calisma} görev` : ''}{item.model_efor ? ` · ${item.model_efor}` : ''}
             </Text>
             {!!ozet && <Text style={s.sohbetAlt} numberOfLines={2}>{ozet}</Text>}
           </View>

@@ -113,7 +113,7 @@ def ekle(a):
     var = next((x for x in liste if x["id"] == k), None)
     if var is None:
         var = {"id": k, "bitis": None}; liste.append(var)
-    for alan in ("ad", "klasor", "cikti", "basla", "pid", "oturum", "gorev", "sohbet", "konu"):
+    for alan in ("ad", "klasor", "cikti", "basla", "pid", "oturum", "gorev", "sohbet", "konu", "model", "efor"):
         if a.get(alan) is not None: var[alan] = a[alan]
     if not var.get("konu") and var.get("gorev"): var["konu"] = gorev_ozeti(var["gorev"])
     var["bitis"] = None
@@ -182,6 +182,17 @@ def _gruplar(liste):
     return g
 
 
+def model_efor(x):
+    """Kısa etiket: 'claude-opus-5-5' + 'medium' -> 'Opus 5.5 · medium'. Eski kayıtlarda alan yoksa ''."""
+    m, e = x.get("model"), x.get("efor")
+    if not m and not e: return ""
+    if m:
+        p = re.sub(r"^claude-", "", str(m)).split("-")
+        m = (p[0].capitalize() + (" " + ".".join(q for q in p[1:] if q.isdigit()) if len(p) > 1 else "")).strip()
+        if any(not q.isdigit() for q in p[1:]): m = " ".join(p).capitalize()
+    return " · ".join(v for v in (m, e) if v)
+
+
 def ozet_liste(arsiv=False):
     """Telefona / Mac'e: her ajan (oturum) bir satır; en son etkinliğe göre yeniden eskiye.
     arsiv=True: yalnız arşivdekiler. id = ajanın en son çalışması (canlı akış onun kaydından gelir)."""
@@ -196,7 +207,8 @@ def ozet_liste(arsiv=False):
                     "basla": x.get("basla"), "bitis": x.get("bitis"), "aktif": aktif,
                     "son": max(_son_zaman(c, f if c is x else None) for c in calismalar), "kayit": bool(f),
                     "konu": x.get("konu") or gorev_ozeti(x.get("gorev") or ""), "ozet": x.get("sonuc") or "", "calisma": len(calismalar),
-                    "ad_verildi": bool(x.get("ad_verildi")), "arsiv": bool(x.get("arsiv"))})
+                    "ad_verildi": bool(x.get("ad_verildi")), "arsiv": bool(x.get("arsiv")),
+                    "model_efor": model_efor(x)})
     out.sort(key=lambda a: -a["son"])
     return out
 

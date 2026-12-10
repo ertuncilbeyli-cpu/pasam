@@ -26,7 +26,7 @@ if len(sys.argv) > 1 and sys.argv[1] == "--son":
         k = next((a for a in ajan_kayit.liste_al() if a["id"] == x["id"]), {})
         b = ajan_kayit.baglam(k.get("oturum"))
         once = int((time.time() - x["son"]) / 3600)
-        print(f'{x["ad"]} | klasör {k.get("klasor") or "?"} | {once} saat önce | '
+        print(f'{x["ad"]} | {x.get("model_efor") or "model ?"} | klasör {k.get("klasor") or "?"} | {once} saat önce | '
               f'{"çalışıyor" if x["aktif"] else "bitti"}{" (arşivde)" if x["arsiv"] else ""} | '
               f'bağlam {f"{b // 1000}k token" if b else "?"} | oturum {k.get("oturum") or "?"} | {(x["konu"] or "")[:100]}')
     sys.exit(0)
@@ -118,7 +118,7 @@ platform_uyum.uyanik_tut(pid=p.pid)
 (S / "ajanlar").mkdir(exist_ok=True)
 (S / "ajanlar" / f"{p.pid}.json").write_text(json.dumps(
     {"pid": p.pid, "ad": g.ad, "cikti": str(cikti), "klasor": str(klasor), "basla": int(time.time()), "oturum": oturum, "gorev": str(gorev),
-     "beyin": os.environ.get("PASAM_BEYIN"), **({"konu": g.konu} if g.konu else {})},
+     "beyin": os.environ.get("PASAM_BEYIN"), "model": g.model, "efor": g.efor, **({"konu": g.konu} if g.konu else {})},
     ensure_ascii=False))
-print(f"ajan başladı: {g.ad} pid={p.pid} çıktı={cikti}")
+print(f"ajan başladı: {g.ad} pid={p.pid} model={g.model} efor={g.efor} çıktı={cikti}")
 print("Bitince Paşam servisi kendisi haber verecek; beklemene ya da yoklamana gerek yok.")
