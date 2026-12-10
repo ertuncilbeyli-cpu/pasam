@@ -381,3 +381,57 @@ def olaylar(kimlik, ofset=0, sinir=300):
     elif ofset == 0 and len(out) > sinir:
         out = [{"tur": "bilgi", "metin": f"Daha eski {len(out) - sinir} adım gösterilmiyor", "zaman": None}] + out[-sinir:]
     return out, ofset + son + 1, aktif, True
+
+
+YERINE = KOK / "ajanlar" / "yerine"   # "yerine geçildi" işaretleri: <pid> dosyası = bu çalışma bilerek değiştirildi
+
+
+def yerine_gec(oturum, kendi_pid=None, bekle=8):
+    """Aynı oturumu hâlâ çalıştıran süreç(ler)i düzgünce durdurur ve 'yerine geçildi' diye işaretler; servis o
+    çalışma için 'ajanı bitti' turu açmaz. Yeni çalışma (--resume <oturum>) böylece elle kill gerektirmeden
+    eski çalışmanın yerini alır. Dönüş: durdurulan pid listesi."""
+    import os, signal, subprocess
+    if not oturum: return []
+    adaylar = set()
+    for x in liste_al():
+        if x.get("oturum") == oturum and x.get("bitis") is None and x.get("pid"): adaylar.add(int(x["pid"]))
+    try:
+        for f in (KOK / "ajanlar").glob("*.json"):   # servis henüz görmediği kayıtlar
+            try: a = json.loads(f.read_text())
+            except Exception: continue
+            if a.get("oturum") == oturum and a.get("pid"): adaylar.add(int(a["pid"]))
+    except Exception: pass
+    durdurulan = []
+    for pid in sorted(adaylar):
+        if pid == kendi_pid or pid == os.getpid(): continue
+        try: kom = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True).stdout
+        except Exception: continue
+        if oturum not in kom or "claude" not in kom: continue   # pid başkasına geçmiş olabilir
+        YERINE.mkdir(parents=True, exist_ok=True)
+        (YERINE / str(pid)).write_text(str(int(time.time())))
+        try: os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError: continue
+        son = time.time() + bekle
+        while time.time() < son:
+            try: os.kill(pid, 0)
+            except ProcessLookupError: break
+            time.sleep(0.3)
+        else:
+            try: os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError: pass
+        durdurulan.append(pid)
+    return durdurulan
+
+
+def yerine_gecildi(a):
+    """Bu biten çalışma için 'bitti' bildirimi gönderilmesin mi? (işaret dosyası ya da aynı oturumda daha yeni çalışma)"""
+    pid = a.get("pid")
+    if pid and (YERINE / str(pid)).exists():
+        (YERINE / str(pid)).unlink(missing_ok=True)
+        return True
+    o = a.get("oturum")
+    if o:
+        for x in liste_al():
+            if x.get("oturum") == o and x.get("pid") != pid and (x.get("basla") or 0) > (a.get("basla") or 0):
+                return True
+    return False

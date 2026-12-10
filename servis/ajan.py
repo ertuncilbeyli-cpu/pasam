@@ -3,7 +3,8 @@
 kullanım: ajan.py "<kısa ad>" <çalışma klasörü> <görev dosyası> [--model M] [--efor E] [--devam] [--surdur]
   --devam: aynı klasördeki son ajan konuşmasını sürdürür (claude --continue).
   --surdur: aynı adlı son ajanın konuşmasını sürdürür (yoksa yeni ajan açar; klasörü o ajanınki olur).
-  --oturum <kimlik>: belirli bir konuşmayı sürdürür.  --konu "...": listede görünecek kısa konu.
+  --oturum <kimlik>: belirli bir konuşmayı sürdürür (o oturumun hâlâ çalışan süreci varsa düzgünce durdurulup
+    "yerine geçildi" diye işaretlenir; eski çalışma için "ajanı bitti" turu açılmaz, elle kill gerekmez).  --konu "...": listede görünecek kısa konu.
   ajan.py --son [saat]: son ajanlar (varsayılan 24 saat, en çok 15): ad, klasör, son kullanım, durum, bağlam, oturum, konu.
 Ajanı ayrı süreç olarak başlatır, servis/ajanlar/<pid>.json'a kaydeder: Paşam durumunu izler,
 bitince çıktıyı özetleyip kullanıcıya haber verir."""
@@ -96,8 +97,22 @@ elif not g.devam:
 # Ortam: arka plan alt ajanlarını cevap bittikten sonra kapatma (varsayılan 10 dk sonra öldürülüyordu);
 # bağlamı ~400 bin tokende sıkıştır (Claude Code belgesi: CLAUDE_CODE_AUTO_COMPACT_WINDOW).
 ORTAM = {**os.environ, "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "0", "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000"}
+# Öncelik: ajan ve bütün alt süreçleri (derleme, Remotion render, npm…) nice 10 ile çalışır; Paşam'ın sesi
+# (yerel TTS, CPU'da) yük altında 25-75 sn gecikiyordu. nice kalıtsaldır; taskpolicy/background kullanılmadı
+# (E çekirdeğe itip derlemeleri aşırı yavaşlatır). Mutlak 10'a çeker, iç içe ajanda 20'ye kaymaz.
+AJAN_NICE = 10
+
+
+def _dusuk_oncelik():
+    try: os.setpriority(os.PRIO_PROCESS, 0, max(os.getpriority(os.PRIO_PROCESS, 0), AJAN_NICE))
+    except OSError: pass
+
+
+if oturum and not os.environ.get("PASAM_KURU"):
+    dur = ajan_kayit.yerine_gec(oturum)
+    if dur: print(f"aynı oturumun çalışan süreci durduruldu (yerine geçildi): {dur}")
 p = platform_uyum.ayrik_baslat(komut, cwd=klasor, stdout=open(cikti, "w"), stderr=subprocess.STDOUT,
-                     stdin=subprocess.DEVNULL, env=ORTAM)
+                     stdin=subprocess.DEVNULL, env=ORTAM, **({} if platform_uyum.WINDOWS else {'preexec_fn': _dusuk_oncelik}))
 # ajan çalışırken bilgisayar uyumasın (bitince kendiliğinden kalkar)
 platform_uyum.uyanik_tut(pid=p.pid)
 (S / "ajanlar").mkdir(exist_ok=True)

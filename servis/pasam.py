@@ -131,7 +131,9 @@ Kurallar:
   * orta iş (birkaç dosyada düzenleme, araştırma, belge/metin yazma, küçük hata) → --model sonnet --efor medium
   * zor kod (mimari, karmaşık hata ayıklama, çok dosyalı büyük değişiklik) → --model opus --efor medium;
     çok zor ya da kritikse --efor high. Emin değilsen sonnet + medium. Kullanıcı model/efor söylerse ona uy.
-  AÇMADAN ÖNCE "{KOK}/ajan.py" --son ile son ajanlara bak:
+ 
+  Çalışan ajanı yeni talimatla sürdürmek için yalnız ajan.py ... --oturum <kimlik> yeter: eski süreci kendisi durdurur
+  ve "yerine geçti" diye işaretler (eski çalışma için "bitti" turu açılmaz); elle kill ETME. AÇMADAN ÖNCE "{KOK}/ajan.py" --son ile son ajanlara bak:
   * Aynı konunun devamıysa ve ilgili ajan son ~24 saatte kullanıldıysa onu sürdür: aynı adla --surdur (o adlı son
     ajan) ya da --oturum <kimlik>. Görev dosyasına yalnız yeni isteği yaz; ajan önceki konuşmayı hatırlar.
   * Konu farklıysa, ajan eskiyse ya da bağlamı büyükse (200k token üstü) yeni adla yeni ajan aç ve görev dosyasının
@@ -906,11 +908,32 @@ def durum_ayarla(ad):
     gonder(tip="durum", durum=ad)
 
 
+# Paşam gerçekten iş yapıyor mu (cevap üretiliyor / araç çalışıyor). Ses beklemesi sayılmaz: telefonun
+# alttaki durdur düğmesi yalnız bu açıkken görünür (sesle bağımsız).
+islem_durumu = {"acik": False}
+
+
+def islem_ayarla(acik):
+    if islem_durumu["acik"] == bool(acik): return
+    islem_durumu["acik"] = bool(acik)
+    gonder(tip="islem", acik=bool(acik))
+
+
 # ---------------- ses (konuşma) ----------------
 SES_ADI = AYAR.get("ses", "varsayilan-erkek")      # sesler/<ad>.wav (kendi sesin: belgeler/kendi-sesin.md)
 SES_IYILESTIR = AYAR.get("ses_iyilestir", False)      # isteğe bağlı ses iyileştirici (ayrı kurulum; varsayılan kapalı)
 IYILESTIR_NFE = int(AYAR.get("ses_iyilestir_nfe", 128))  # düşürürsen hızlanır (64 ≈ 2 kat), kalite biraz düşer
 YEREL_SES_PY = Path(AYAR.get("iyilestirici_python") or "/yok")   # iyileştirici ortamının python'u (isteğe bağlı)
+
+
+def ses_onceligi(qos=0x21):
+    """Çağıran iş parçacığını macOS QoS 'user-interactive' (0x21) yapar; sudo gerekmez. Ses üretimi (yerel TTS,
+    CPU'da) ajanlar/derleme/Remotion yükü altında çekirdek bulamayıp 25-75 sn gecikiyordu; ajanlar da nice 10."""
+    try:
+        import ctypes
+        ctypes.CDLL("/usr/lib/libSystem.dylib").pthread_set_qos_class_self_np(qos, 0)
+    except Exception:
+        pass
 
 
 class Konusucu:
@@ -971,6 +994,7 @@ class Konusucu:
 
     def sus(self):
         self.nesil += 1
+        telefona_gonder(tip="ses_uretim", metin=None)
         self.telefon_bitis = 0.0
         self.dur.set()
         while not self.kuyruk.empty():
@@ -1036,6 +1060,7 @@ class Konusucu:
             yield a
 
     def _uret(self):
+        ses_onceligi()
         while True:
             nesil, metin, hizli, hedef, gorunen, ilk, zorla = self.kuyruk.get()
             if nesil != self.nesil or (SESSIZ.get(hedef) and not zorla and not (hedef == "telefon" and arac_baglantilari)):   # sessiz kip: bu cihazda konuşma yok
@@ -1107,6 +1132,8 @@ class Konusucu:
         """Cümleyi tamamen üretip tek dosya (wav; eski sürüme mp3) olarak telefona yollar (Mac'te çalmaz)."""
         import base64
         bas = time.time(); tampon = []; metinler = [gorunen if gorunen is not None else metin]
+        # yeni uygulama: hangi mesajın sesi şu an üretiliyor (düğme o mesajda "durdur + yükleniyor" olur)
+        telefona_gonder(kime=kime, tip="ses_uretim", metin=metinler[0])
 
         def yolla(parcalar, son=False):
             a = np.concatenate(parcalar)
@@ -1161,9 +1188,11 @@ class Konusucu:
         except Exception:
             traceback.print_exc()
         self._say(-1)
+        if self.kuyruk.empty(): telefona_gonder(kime=kime, tip="ses_uretim", metin=None)   # üretilecek ses kalmadı
 
     def _cal(self):
         parca = int(self.cikis_sr * 0.05)   # 50 ms dilimler: ağız animasyonu için seviye
+        ses_onceligi()
         while True:
             nesil, a, son = self.cal_kuyruk.get()
             try:
@@ -1334,6 +1363,7 @@ class Beyin:
         self.k = konusucu
         self.arka = None   # (eski çoklu sohbetten kalma; tek sohbette hep None: çıktı ekrana gider)
         self.kilit, self.tur = asyncio.Lock(), 0
+        self.ses_kapali_tur = -1   # bu turun sesi kullanıcı tarafından durduruldu: kalan cümleler seslendirilmez
         self.notlar = []   # arka plandan gelen, bir sonraki turda modele iletilecek notlar (ör. ajan bitti)
         if oturum is not False: self._oturum = oturum
         else:
@@ -1370,6 +1400,15 @@ class Beyin:
     def _secenek(self, liste):
         if self.arka is None: secenek_ayarla(liste)
 
+    def _islem(self, acik):
+        if self.arka is None: islem_ayarla(acik)
+
+    def sesi_kes(self):
+        """Mesajın ses düğmesinden 'durdur': bu turun sesi kesilir, kalan cümleleri de seslendirilmez (iş sürer)."""
+        self.ses_kapali_tur = self.tur
+        self.k.sus()
+        if self.kilit.locked() and not self.ses_bekliyor: self._durum("dusunuyor")
+
     def _oldur(self):
         if self.surec and self.surec.returncode is None:
             try: self.surec.kill()
@@ -1405,13 +1444,25 @@ class Beyin:
             await q.put(None)
         asyncio.create_task(oku())
 
-    async def iptal(self):
+    async def iptal(self, ses_kalsin=False):
+        """ses_kalsin: yalnız işi durdur (yeni telefon sürümü); hazırlanan/çalan ses sürer, onu mesajın düğmesi keser."""
         self.tur += 1
         self.iptal_edildi = True
-        self.k.sus()
+        self._islem(False)
+        if not ses_kalsin: self.k.sus()
         self._oldur()
-        durum_ayarla("bekliyor")
         gonder(tip="bilgi", metin="İptal edildi.")
+        if ses_kalsin and not self.k.bos_mu():
+            self.ses_bekliyor = True
+            asyncio.create_task(self._ses_bitince(self.tur))
+        else:
+            durum_ayarla("bekliyor")
+
+    async def _ses_bitince(self, tur):
+        while tur == self.tur and (not self.k.bos_mu() or (self.k.hedef == "telefon" and telefonlar
+                                                            and time.time() < self.k.telefon_bitis + 0.4)):
+            self._durum("konusuyor"); await asyncio.sleep(0.2)
+        if tur == self.tur: durum_ayarla("bekliyor")
 
     async def sor(self, soru, kaynak="mac", etiket=None):
         """etiket: Paşam'a giden mesajın başına eklenen "[Kaynak: ...]" (balonda/geçmişte görünmez)."""
@@ -1426,7 +1477,11 @@ class Beyin:
         async with self.kilit:
             self.tur += 1
             self.etiket = etiket
-            return await self._sor(soru, self.tur)
+            benim = self.tur
+            try:
+                return await self._sor(soru, benim)
+            finally:
+                if benim == self.tur: self._islem(False)
 
     async def _sor(self, soru, benim, tekrar=False):
         gecerli = lambda: benim == self.tur and not self.iptal_edildi
@@ -1437,6 +1492,8 @@ class Beyin:
             self._gonder(tip="kullanici", metin=soru)
             self._onceki_oturum = self.oturum
         self._durum("dusunuyor")
+        self._islem(True)
+        sesli_tur = lambda: self.ses_kapali_tur != benim   # kullanıcı bu turun sesini durdurduysa kalan cümleler okunmaz
         if not self.surec or self.surec.returncode is not None:
             await self.baslat()
         q, surec = self.olaylar, self.surec
@@ -1481,17 +1538,21 @@ class Beyin:
                     tam += parca
                     # senkron: ses telefona gidiyorsa telefon yazıyı cümlenin sesi çalınca açar
                     self._gonder(tip="cevap", metin=secenek_temizle(tam),
-                           senkron=self.k.hedef == "telefon" and not AYAR.get("iphone_sesi", False) and not SESSIZ["telefon"])
+                           # senkron=False: yazı sesi beklemeden hemen görünsün (eski uygulama senkron=True'da yazıyı
+                           # ses çalınca açıyordu; TTS yük altında yavaşlayınca metin ~1 dk gecikiyordu)
+                           senkron=False)
                     # işaretten (ya da yarım "[") öncesini seslendirme tamponuna al
                     temiz = secenek_temizle(tam)
                     if len(temiz) > sesli:
                         tampon += temiz[sesli:]; sesli = len(temiz)
                     # tamamlanan cümleleri hemen seslendir
                     while (m := re.match(r"(.*?[.!?…])\s+(?=[A-ZÇĞİÖŞÜ0-9\"“'(])", tampon, re.S)):
-                        self.k.soyle(m.group(1)); tampon = tampon[m.end():]
-                        self._durum("konusuyor")
+                        tampon = tampon[m.end():]
+                        if sesli_tur():
+                            self.k.soyle(m.group(1)); self._durum("konusuyor")
                 elif e.get("type") == "content_block_stop" and tampon.strip():
-                    self.k.soyle(tampon); tampon = ""
+                    if sesli_tur(): self.k.soyle(tampon)
+                    tampon = ""
             elif t == "assistant":
                 for b in o.get("message", {}).get("content", []):
                     if b.get("type") == "tool_use":
@@ -1513,7 +1574,7 @@ class Beyin:
                 break
         if not gecerli():
             return
-        if tampon.strip():
+        if tampon.strip() and sesli_tur():
             self.k.soyle(tampon)
         if surec.returncode is not None or o is None:
             await surec.wait()
@@ -1527,6 +1588,7 @@ class Beyin:
                 self.k.soyle("Patron oturumun kapanmış, terminalde claude auth login yazıp giriş yapman lazım.")
         # telefon hâlâ konuşuyorsa "bitti" deme: yoksa durum/bildirim sesi yarıda kesiyordu
         self.ses_bekliyor = True   # cevap tamam, yalnız ses bitiyor: yeni mesaj sırada beklemesin, sesi kessin
+        self._islem(False)         # iş bitti: alttaki durdur düğmesi kalkar (ses bekleniyor olsa da)
         # seçenek düğmeleri metin biter bitmez (ses daha sürerken) gitsin: basılınca yeni mesaj sesi keser,
         # cevap hemen sorulur (ses_bekliyor → mesgul_mu() False). Telefon senkron yazıda düğmeyi yazı açılınca gösterir.
         if not hata:
@@ -1888,7 +1950,8 @@ async def ajan_izle():
                 if not _yasiyor(pid) or time.time() - a.get("basla", 0) > 12 * 3600:
                     del izlenen[pid]
                     ajan_kayit.bitir(a)
-                    asyncio.create_task(ajan_haber_ver(a))
+                    if not ajan_kayit.yerine_gecildi(a):   # aynı oturumla yeniden başlatıldıysa eski çalışma haber vermez
+                        asyncio.create_task(ajan_haber_ver(a))
             if ilk: ajan_kayit.aktifleri_duzelt(set(izlenen))
             ilk = False
             liste = sorted(izlenen.values(), key=lambda a: a.get("basla", 0))
@@ -1961,6 +2024,7 @@ async def baglanti(ws, telefon=False):
                              ensure_ascii=False))
     await ws.send(json.dumps({"tip": "gecmis", "mesajlar": gorunur_gecmis(gecmis.mesajlar)}, ensure_ascii=False))
     await ws.send(json.dumps({"tip": "durum", "durum": durum["ad"]}))
+    await ws.send(json.dumps({"tip": "islem", "acik": islem_durumu["acik"]}))
     if kota: await ws.send(json.dumps({"tip": "kota", **kota}))
     await ws.send(json.dumps({"tip": "sessiz", "acik": SESSIZ[kaynak]}))
     await ws.send(json.dumps({"tip": "sira", "liste": sira_disari()}, ensure_ascii=False))
@@ -2061,13 +2125,14 @@ async def baglanti(ws, telefon=False):
                     try: await w.send(json.dumps({"tip": "sessiz", "acik": SESSIZ[kaynak]}))
                     except Exception: pass
             elif tip == "sesli_oku_dur":
-                konusucu.sus()
+                # mesajın ses düğmesinden durdur: üretim kuyruğu boşalır; süren turun kalan cümleleri de seslendirilmez
+                beyin.sesi_kes()
             elif tip == "ozetle" and m.get("oturum"):
                 asyncio.create_task(ozetle(m["oturum"]))
             elif tip == "iptal":
                 if durum["ad"] == "dinliyor":
                     dinleyici.bitir()
-                await beyin.iptal()
+                await beyin.iptal(ses_kalsin=bool(m.get("sadece_islem")))
             elif tip in ("yeni_sohbet", "sohbet_ac"):
                 # eski uygulama sürümleri: tek sohbet var, aynı sohbet geri gönderilir
                 await ws.send(json.dumps({"tip": "gecmis", "mesajlar": gorunur_gecmis(gecmis.mesajlar)}, ensure_ascii=False))
