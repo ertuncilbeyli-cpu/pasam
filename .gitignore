@@ -90,3 +90,4 @@ mobil/android/
 mobil/google-services.json
 **/firebase-hizmet-hesabi*.json
 **/*-firebase-adminsdk-*.json
+servis/whatsapp_gonderilen.jsonl
