@@ -1616,7 +1616,7 @@ ORTAM_SURE = AYAR.get("ortam_kayit_sn", 7)
 ORTAM_BILGI = AYAR.get("ortam_bilgi", "Ortamda kullanıcı (senin sahibin) var, belki televizyon da açık.")
 ortam_iptal = threading.Event()
 # Whisper'ın sessizlik/TV gürültüsünde uydurduğu bilinen kalıplar
-HALUSINASYON = re.compile(r"altyaz|abone ol|izlediğiniz için|teşekkürler|m\.k\.|www\.|\.com|müzik", re.I)
+ORTAM_HALUSINASYON = re.compile(r"altyaz|abone ol|izlediğiniz için|teşekkürler|m\.k\.|www\.|\.com|müzik", re.I)
 
 ORTAM_ISTEM = """Sen Paşam'sın: kullanıcının bilgisayarında yaşayan, huysuz, ukala ama içten içe sevimli bir robot. Kullanıcıya "patron" dersin.
 {bilgi}
@@ -1787,7 +1787,7 @@ async def ortam_dongusu():
                 continue
             metin = await asyncio.to_thread(ortam_yaziya, ses)
             print("ortam duydu:", metin, flush=True)
-            if len(metin.split()) < 3 or HALUSINASYON.search(metin):
+            if len(metin.split()) < 3 or ORTAM_HALUSINASYON.search(metin):
                 continue
             yorum = await yorum_uret(metin, son)
             print("ortam yorum:", yorum, flush=True)
