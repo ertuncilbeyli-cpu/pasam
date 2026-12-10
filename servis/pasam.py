@@ -1574,6 +1574,10 @@ class Beyin:
                 break
         if not gecerli():
             return
+        # akış bitti: tam metni bir kez daha yolla (son=True). Telefon son parçayı kaçırdıysa ya da yarım
+        # işaretli ("[[SEC…") bir ara hâlde kaldıysa baloncuk burada kesin son hâline gelir.
+        if tam.strip():
+            self._gonder(tip="cevap", metin=secenek_temizle(tam), senkron=False, son=True)
         if tampon.strip() and sesli_tur():
             self.k.soyle(tampon)
         if surec.returncode is not None or o is None:
@@ -1598,6 +1602,8 @@ class Beyin:
             self._durum("konusuyor"); await asyncio.sleep(0.2)
         if not gecerli():
             return
+        # ses kuyruğu boş: telefondaki "ses üretiliyor" göstergesi (turuncu durdur + halka) kesin kapansın
+        if self.arka is None: telefona_gonder(tip="ses_uretim", metin=None)
         self._gonder(tip="bitti")
         self._durum("bekliyor")
         return (f"Hata: {hata[:300]}" if hata and not tam.strip() else secenek_temizle(tam).strip())
@@ -2133,6 +2139,11 @@ async def baglanti(ws, telefon=False):
                 if durum["ad"] == "dinliyor":
                     dinleyici.bitir()
                 await beyin.iptal(ses_kalsin=bool(m.get("sadece_islem")))
+            elif tip == "tazele":
+                # telefon öne geldi: tur sürmüyorsa sohbeti sunucudaki son hâliyle yeniden yolla (yarım kalan
+                # baloncuk, takılı gösterge düzelir). Tur sürerken yollanmaz: canlı akışı bölmesin.
+                if durum["ad"] == "bekliyor" and not islem_durumu["acik"] and gecmis.idx is None:
+                    await ws.send(json.dumps({"tip": "gecmis", "mesajlar": gorunur_gecmis(gecmis.mesajlar)}, ensure_ascii=False))
             elif tip in ("yeni_sohbet", "sohbet_ac"):
                 # eski uygulama sürümleri: tek sohbet var, aynı sohbet geri gönderilir
                 await ws.send(json.dumps({"tip": "gecmis", "mesajlar": gorunur_gecmis(gecmis.mesajlar)}, ensure_ascii=False))

@@ -232,6 +232,42 @@ class SesKuyrugu {
   }
 }
 
+// ---------------- daktilo: canlı gelen Paşam mesajı harf harf, hızlanarak yazılır ----------------
+// Yalnız bu oturumda canlı gelen mesajlar kayıtlıdır (id → ekranda açılan harf sayısı); geçmişten
+// gelenler kayıtta yok, tam görünür (eski mesajlar yeniden yazılmaz). Kayıt modül düzeyinde: liste
+// satırı yeniden kurulsa da kaldığı yerden sürer. Metin sesle senkron değil, gelir gelmez yazılır.
+const daktiloKonum = new Map<string, number>();
+function Daktilo({ id, metin: m, style }: { id: string; metin?: string; style: any }) {
+  const metin = m ?? '';
+  const canli = daktiloKonum.has(id);
+  const [n, setN] = useState(() => (canli ? daktiloKonum.get(id)! : metin.length));
+  const hedef = useRef(metin);
+  hedef.current = metin;
+  // Akışta metin çok sık büyür: zamanlayıcı her değişimde yeniden kurulursa hiç ilerlemeyebilir (metin
+  // görünmezdi). Tek döngü: hedef ref'ten okunur; yalnız 'eksik' false olunca (yazı ekranda tam) temizlenir.
+  // Döngü kendini durdurmaz: eskiden t >= L olunca clearInterval ediyordu; son setN ile yeni gelen metin
+  // aynı render'a düşünce 'eksik' true kalıyor, effect yeniden çalışmıyor ve yazı yarıda takılıyordu.
+  const eksik = canli && n < metin.length;
+  useEffect(() => {
+    if (!eksik) return;
+    let k = Math.min(daktiloKonum.get(id) ?? 0, hedef.current.length);
+    let hiz = Math.max(70, (hedef.current.length - k) / 1.2);   // harf/sn; uzun metin ~1 sn'de biter
+    let son = Date.now();
+    const z = setInterval(() => {
+      const simdi = Date.now();
+      const L = hedef.current.length;
+      hiz = Math.max(hiz * 1.06, (L - k) / 1.2);   // her adım hızlanır; yeni gelen metin de ~1 sn'de yetişir
+      k = Math.min(L, k + (hiz * (simdi - son)) / 1000);
+      son = simdi;
+      const t = Math.floor(k);
+      daktiloKonum.set(id, t); setN(t);
+      if (t >= L) hiz = 70;   // yetişti: sonraki parça yine yumuşak yazılsın (aynı değer setN'i render etmez)
+    }, 33);
+    return () => clearInterval(z);
+  }, [id, eksik]);
+  return <Text selectable style={style}>{canli ? metin.slice(0, n) : metin}</Text>;
+}
+
 // ---------------- ajan şeridi: yanıp sönen yeşil ışık ----------------
 function YanipSonen({ renk = '#33ff66' }: { renk?: string }) {
   const p = useRef(new Animated.Value(0)).current;
@@ -349,6 +385,16 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
   const [kota, setKota] = useState<{ haftalik: number; sifirlanma?: number } | null>(null);
   const [sessiz, setSessiz] = useState(false);   // sessiz kip: Paşam telefonda konuşmaz, yalnız yazar
   const [sesCaliyor, setSesCaliyor] = useState(false);
+  // servis: Paşam gerçekten iş yapıyor mu (ses beklemesi hariç); alttaki durdur düğmesi yalnız bunda görünür
+  const [islem, setIslem] = useState(false);
+  // sesi şu an Mac'te üretilen / telefonda çalan cümle (servis 'ses_uretim' + çalan parçanın metinleri):
+  // mesaj düğmesi yalnız gerçekten o mesajın sesi üretiliyor/çalıyorsa durdur olur
+  const [uretilenMetin, setUretilenMetin] = useState<string | null>(null);
+  const [calanMetin, setCalanMetin] = useState<string | null>(null);
+  // kullanıcı bu turun sesini mesajın düğmesinden durdurdu: yoldaki/gelecek ses parçaları çalınmaz
+  const [sesKapali, setSesKapaliD] = useState(false);
+  const sesKapaliRef = useRef(false);
+  const setSesKapali = useCallback((v: boolean) => { sesKapaliRef.current = v; setSesKapaliD(v); }, []);
   // kafaya dokununca tepki sesi telefondan (hazır dosya) çalar; servise yalnız "dokundu" bilgisi gider
   const [dokunmaCaliyor, setDokunmaCaliyor] = useState(false);
   const dokunma = useRef<DokunmaSesi | null>(null);
@@ -402,6 +448,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
     if (parca) {
       if (h.id === null) {
         const id = yeniId(); h.id = id;
+        daktiloKonum.set(id, 0);   // canlı gelen mesaj: daktilo efektiyle yazılsın
         setMesajlar((m) => [...m, { id, tur: 'o', metin: parca, zaman: Date.now() }]);
       } else {
         const id = h.id;
@@ -423,6 +470,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
     ses.bittiBildir = () => { if (ws.current?.readyState === WebSocket.OPEN) ws.current.send(JSON.stringify({ tip: 'konusma_bitti' })); };
     // bir cümlenin sesi çalmaya başlayınca o cümlenin yazısını aç
     ses.basladi = (metinler) => {
+      setCalanMetin(metinler?.find((x) => !!x) ?? null);
       sesZaman.current = Date.now();
       for (const m of metinler ?? []) {
         if (!m) continue;
@@ -435,7 +483,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
       }
       bekleyenler.current = bekleyenler.current.filter((h) => h.goster < h.son.length);
     };
-    ses.susturuldu = () => hepsiniAc();
+    ses.susturuldu = () => { setCalanMetin(null); hepsiniAc(); };
     videoDurumu.basladi = () => { ses.sustur(); dokunma.current?.sustur(); };
     // güvenlik ağı: ses gelmezse/çalmazsa yazı takılı kalmasın
     const z = setInterval(() => {
@@ -463,14 +511,15 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         setSecenekler([]); bekleyenSecenek.current = null;
         // yeni tur başladı (ör. sıradaki mesaj): önceki cevabın telefonda hâlâ çalan sesi sussun
         if (ses.aktifMi) ses.sustur();
+        setSesKapali(false);   // yeni turun sesi yeniden çalabilir
         hepsiniAc();
         setMesajlar((m) => [...m, { id: yeniId(), tur: 'ben', metin: o.metin ?? '', zaman: Date.now() }]);
         cevap.current = yeniTutucu(); break;
       case 'cevap': {
         const tam: string = o.metin ?? '';
         c.son = tam;
-        // senkron değilse (Mac'ten konuşuyor / iPhone sesi) eskisi gibi hemen göster
-        if (!o.senkron) c.goster = tam.length;
+        // metin sesle senkron beklemez: gelir gelmez gösterilir (Daktilo harf harf yazar)
+        c.goster = tam.length;
         yaziAc(c);
         break;
       }
@@ -479,6 +528,8 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         if (o.metin) setMesajlar((m) => [...m, { id: yeniId(), tur: 'bilgi', metin: o.metin }]);
         c.id = null; c.ofset = c.goster = c.son.length; break;
       case 'bitti':
+        // tur tamam: "ses üretiliyor" göstergesi (turuncu durdur + halka) takılı kalmasın
+        setUretilenMetin(null);
         if (c.goster < c.son.length) bekleyenler.current.push(c);
         cevap.current = yeniTutucu(); break;
       case 'seviye': seviye.current = Number(o.deger) || 0; break;
@@ -520,12 +571,15 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         break;
       }
       case 'sira': setSira(Array.isArray(o.liste) ? o.liste : []); break;
+      case 'islem': setIslem(!!o.acik); break;
+      case 'ses_uretim': setUretilenMetin(typeof o.metin === 'string' && o.metin.trim() ? o.metin.trim() : null); break;
       case 'ses':
+        if (sesKapaliRef.current) break;   // kullanıcı bu mesajın sesini durdurdu: yolda kalan parça çalmasın
         if (videoDurumu.engelli() && !okunanRef.current) { ses.bittiBildir(); break; }   // video izlenirken otomatik ses yok
         if (o.veri) ses.ekle(o.veri, o.bicim, o.metinler, o.sure);
         break;
       case 'konus':
-        if (videoDurumu.engelli() && !okunanRef.current) { ses.bittiBildir(); break; }
+        if (sesKapaliRef.current || (videoDurumu.engelli() && !okunanRef.current)) { ses.bittiBildir(); break; }
         if (o.metin) ses.konus(o.metin);
         break;
       case 'okuma_bitti': setOkunanId((x) => (x === o.id ? null : x)); break;
@@ -541,7 +595,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         setAjanAktif(!!o.aktif);
         break;
     }
-  }, [ses, yaziAc, hepsiniAc, secenekKontrol]);
+  }, [ses, yaziAc, hepsiniAc, secenekKontrol, setSesKapali]);
 
   // bağlantı + otomatik yeniden bağlanma
   useEffect(() => {
@@ -560,7 +614,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
       };
       w.onclose = (e) => {
         if (kapandi) return;
-        setDurum('kopuk'); setOkunanId(null);
+        setDurum('kopuk'); setOkunanId(null); setIslem(false); setUretilenMetin(null);
         if (e.code === 4401) { Alert.alert('Jeton hatalı', 'Bağlantı kodunu yeniden gir.'); cikis(); return; }
         zamanlayici = setTimeout(baglan, 3000);
       };
@@ -587,8 +641,11 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
       setAudioModeAsync(onde ? SES_AYARI : ARKA_PLAN_SES)
         .then(() => (onde ? setIsAudioActiveAsync(true) : undefined)).catch(() => {});
       if (onde) rozetiSil();
-      if (st !== 'inactive' && ws.current?.readyState === WebSocket.OPEN)
+      if (st !== 'inactive' && ws.current?.readyState === WebSocket.OPEN) {
         ws.current.send(JSON.stringify({ tip: 'uygulama_durumu', onde }));
+        // öne gelince sohbeti sunucudaki güncel hâliyle eşitle (servis yalnız tur sürmüyorsa yollar)
+        if (onde) ws.current.send(JSON.stringify({ tip: 'tazele' }));
+      }
     });
     const a = Keyboard.addListener('keyboardWillShow', () => setKlavye(true));
     const k = Keyboard.addListener('keyboardWillHide', () => setKlavye(false));
@@ -788,19 +845,33 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
   };
   const ajanlariAc = () => { Keyboard.dismiss(); setEkran('ajanlar'); };
 
-  const iptal = () => { ses.sustur(); setOkunanId(null); gonder({ tip: 'iptal' }); };
+  // alttaki durdur: yalnız işi (cevap üretimi / araç) durdurur; ses bundan bağımsız, onu mesajın düğmesi keser
+  const iptal = () => { Haptics.selectionAsync().catch(() => {}); gonder({ tip: 'iptal', sadece_islem: true }); };
   // Paşam cevabı sesli okurken son cevabın hoparlörü durdur düğmesi olur (yalnız sesi keser, işi iptal etmez)
-  const canliId = sesCaliyor && !okunanId ? [...mesajlar].reverse().find((x) => x.tur === 'o')?.id ?? null : null;
+  // cümle metninden mesajı bul (en yeniden geriye): ses kuyruğu önceki mesajı çalıyorsa düğme o mesajda olur
+  const metindenId = (m: string | null) => {
+    if (!m) return null;
+    const bas = m.slice(0, 50);
+    return [...mesajlar].reverse().find((x) => x.tur === 'o' && !!x.metin && x.metin.includes(bas))?.id ?? null;
+  };
+  const canliId = sesCaliyor && !okunanId
+    ? metindenId(calanMetin) ?? [...mesajlar].reverse().find((x) => x.tur === 'o')?.id ?? null : null;
   // sesi hazırlanıyor/bekleniyor (henüz çalmıyor): düğme durdur + küçük yükleniyor halkası
-  const sonCevapId = [...mesajlar].reverse().find((x) => x.tur === 'o')?.id ?? null;
   const bekleyenId = okunanId && !sesCaliyor ? okunanId
-    : (durum === 'konusuyor' && !sesCaliyor && !sessiz ? sonCevapId : null);
+    : (() => {
+      if (sessiz || sesKapali || !uretilenMetin) return null;
+      const id = metindenId(uretilenMetin);
+      return id && id !== canliId ? id : null;
+    })();
   const sesliOku = (item: Mesaj) => {
     Haptics.selectionAsync().catch(() => {});
     ses.sustur();
     videoDurumu.duraklat();   // bilerek basıldı: izlenen video duraklar, mesaj okunur
-    if (canliId === item.id || bekleyenId === item.id) { setOkunanId(null); gonder({ tip: 'sesli_oku_dur' }); return; }
-    if (okunanId === item.id) { setOkunanId(null); gonder({ tip: 'sesli_oku_dur' }); return; }
+    // ses Mac'te üretilirken de (henüz gelmemiş) durdur: servis üretimi keser, yoldaki parça da çalmaz
+    if (canliId === item.id || bekleyenId === item.id || okunanId === item.id) {
+      setSesKapali(true); setOkunanId(null); gonder({ tip: 'sesli_oku_dur' }); return;
+    }
+    setSesKapali(false);
     setOkunanId(item.id);
     gonder({ tip: 'sesli_oku', metin: item.metin, id: item.id });
   };
@@ -818,7 +889,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
       return (
         <View style={s.oSatir}>
           <View style={{ flexShrink: 1 }}>
-            <Text selectable style={[s.balon, s.oBalon]}>{item.metin}</Text>
+            <Daktilo id={item.id} metin={item.metin} style={[s.balon, s.oBalon]} />
             {!!saat && <Text style={s.saat}>{saat}</Text>}
           </View>
           <Pressable onPress={() => sesliOku(item)} hitSlop={10} style={s.okuDugme}
@@ -1238,7 +1309,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
             <TextInput style={s.girdi} value={yazi} onChangeText={setYazi} placeholder="Yaz bakalım…"
               placeholderTextColor="#777" multiline onSubmitEditing={yaziGonder} />
             {/* durdur ayrı küçük düğme: gönder/mikrofon meşgulken de çalışır (mesaj serviste sıraya girer) */}
-            {mesgul && (
+            {(islem || durum === 'yaziya_ceviriyor') && (
               <Pressable style={s.durdurKucuk} onPress={iptal} hitSlop={8} accessibilityLabel="Durdur">
                 <Ikon ad="durdur" boyut={16} renk={IKON_TURUNCU} />
               </Pressable>
