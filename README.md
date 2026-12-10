@@ -1,5 +1,8 @@
 # Paşam
 
+📄 **Kurulum soruları (PDF):** [Türkçe](docs/pasam-kurulum-sorulari-tr.pdf) · [English](docs/pasam-setup-questions-en.pdf)
+— Paşam'ı yapay zekâna kurdururken karşına çıkacak sorular, yardım istenecek anlar, gereken hesaplar ve izinler.
+
 <div align="center">
 
 https://github.com/ertuncilbeyli-cpu/pasam/releases/download/tanitim-videosu/pasam-github-yatay-web.mp4
