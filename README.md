@@ -84,9 +84,23 @@ Tek bir adımı yeniden çalıştırmak için: `./kur.sh --adim ses` · Pencerey
 `powershell -ExecutionPolicy Bypass -File .\kur.ps1` — ayrıntı ve Windows'ta olmayan özellikler:
 [belgeler/windows.md](belgeler/windows.md).
 
-**Claude Code ile kurmak istersen:** bu repoyu klonla, Claude Code'u repo klasöründe aç ve
-"KURULUM-CLAUDE.md dosyasındaki talimatlara göre Paşam'ı kur" de. Claude betiği çalıştırır, hataları
-çözer ve izinleri sırayla açtırır.
+### En kolayı: yapay zekâna kurdur
+
+Bu repoyu indir, Claude Code'u (ya da benzeri bir kod yapay zekâsını) repo klasöründe aç ve
+"Paşam'ı kur" de. Yapay zekâ [KURULUM-CLAUDE.md](KURULUM-CLAUDE.md)'deki yönergeyi izler:
+
+- Önce birkaç kısa soru sorar: adın ve sana nasıl hitap edilsin, Claude aboneliği mi API anahtarı mı,
+  hangi özellikleri istiyorsun (telefon uygulaması, CarPlay, WhatsApp, Gmail/Drive, ekran yönetimi,
+  ajanlar, uyku…), telefonun iPhone mu Android mi, Apple Developer hesabın var mı.
+- Sonra kurulumu **kendisi** yürütür: komutları çalıştırır, hataları çözer, gerekirse Chrome'unu kullanarak
+  web sayfalarındaki adımları (ör. App Store Connect API anahtarı, APNs anahtarı, Firebase projesi) kendisi yapar.
+- Senden yalnız yapamadığı şeyleri ister: şifre, iki adımlı doğrulama, ödeme, sözleşme onayı, izin
+  pencereleri ve telefonu kabloyla bağlamak gibi fiziksel işler.
+- **iPhone:** kendi telefonuna kurmak için **Apple Developer hesabı** (yıllık ücretli) gerekir. Hesabın yoksa
+  açarken Chrome'dan yardım eder; ödemeyi ve şifreyi sen yaparsın.
+- **Android:** gereken araçları (Java, Android SDK) senin onayınla indirir, APK'yı derleyip sana verir.
+
+Anahtarların ve kişisel bilgilerin yalnız senin bilgisayarında kalır; repoya girmez.
 
 ## Ayarlar: `pasam.config`
 

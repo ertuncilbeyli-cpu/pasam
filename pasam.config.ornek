@@ -67,6 +67,14 @@ APNS_ANAHTAR_DOSYASI=""
 # Yetki gelene kadar "hayir" bırak; "evet" yetkisiz hesapta derlemeyi bozar.
 CARPLAY_ACIK="hayir"
 
+# App Store Connect API anahtarı (isteğe bağlı): kurulumu yapan yapay zekâ, iPhone uygulamasını Xcode'a
+# hesap girmeden derleyip imzalamak için kullanır (xcodebuild -authenticationKey…). appstoreconnect.apple.com >
+# Kullanıcılar ve Erişim > Entegrasyonlar > App Store Connect API > Takım Anahtarları (rol: Admin).
+# .p8 dosyasını REPOYA KOYMA (ör. ~/.appstoreconnect/private_keys/, izin 600); burada yalnız yolu durur.
+ASC_ANAHTAR_KIMLIGI=""
+ASC_YAYINCI_KIMLIGI=""
+ASC_ANAHTAR_DOSYASI=""
+
 # ---------------------------------------------------------------- Android uygulaması (isteğe bağlı, deneysel)
 # Ayrıntı: belgeler/android.md. Paket adı boşsa IOS_BUNDLE_ID kullanılır (tire olmamalı).
 ANDROID_PAKET=""

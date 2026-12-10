@@ -24,6 +24,13 @@ kurar. Uygulamadaki hiçbir kimlik sabit değildir; hepsi `pasam.config` dosyas�
    Kurulum anahtarı Paşam'ın gizli klasörüne (`…/Pasam/servis/gizli/`, izin 600) kopyalar.
 4. **CarPlay** (isteğe bağlı): ayrı başvuru, bkz. [carplay-basvurusu.md](carplay-basvurusu.md).
    Onay gelene kadar `CARPLAY_ACIK="hayir"`.
+5. **App Store Connect API anahtarı** (isteğe bağlı, önerilen): kurulumu bir yapay zekâya yaptırıyorsan
+   Xcode'a hesap girmeden derleyip imzalayabilsin diye. appstoreconnect.apple.com > Kullanıcılar ve Erişim >
+   Entegrasyonlar > App Store Connect API > Takım Anahtarları > (+), rol **Admin**. `.p8` yalnız bir kez
+   indirilir; repo dışına koy (ör. `~/.appstoreconnect/private_keys/`, izin 600). `pasam.config`:
+   `ASC_ANAHTAR_KIMLIGI` (Key ID), `ASC_YAYINCI_KIMLIGI` (Issuer ID), `ASC_ANAHTAR_DOSYASI` (yol).
+   Derlerken `xcodebuild … -allowProvisioningUpdates -authenticationKeyPath … -authenticationKeyID …
+   -authenticationKeyIssuerID …` (bkz. [KURULUM-CLAUDE.md](../KURULUM-CLAUDE.md)).
 
 Uygulama App Group kullanmaz; ayrıca bir grup oluşturman gerekmez.
 
