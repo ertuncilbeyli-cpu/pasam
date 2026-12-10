@@ -638,11 +638,10 @@ struct PencereGorunum: View {
                         .help("Çentiğe küçült")
                 }
             }
-            .padding(.vertical, 9).padding(.horizontal, 10)
+            .padding(.vertical, 14).padding(.horizontal, 18)
             .background(
                 RoundedRectangle(cornerRadius: 18)
                     .fill(Color(white: 0.07).opacity(0.93))
-                    .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
             )
             .contentShape(Rectangle())
             .simultaneousGesture(
