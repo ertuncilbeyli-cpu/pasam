@@ -1,0 +1,16 @@
+# Paşam servisi + masaüstü uygulaması, WINDOWS bağımlılıkları (kur.ps1 kurar: pip install -r)
+# Windows desteği DENEYSEL: gerçek bir Windows makinesinde test edilmedi.
+pocket-tts==4.0.1        # Kyutai Pocket TTS (MIT) — Türkçe konuşma motoru (CPU)
+faster-whisper>=1.1.0    # CTranslate2 Whisper (MIT) — ses tanıma (mlx-whisper yalnız Apple'da)
+huggingface_hub>=0.30    # modelleri resmi depolarından indirmek için
+sounddevice==0.5.6
+websockets==17.4
+numpy>=2.0
+cryptography>=42         # Android bildirimleri (Firebase)
+psutil>=5.9              # süreç denetimi (os.kill(pid, 0) Windows'ta süreci öldürür)
+Pillow>=10               # önizleme, ekran görüntüsü
+mss>=9                   # ekran görüntüsü
+pyautogui>=0.9.54        # fare / klavye
+pywebview>=5.0           # masaüstü paneli (WebView2)
+pystray>=0.19            # bildirim alanı simgesi
+qrcode>=7.4              # telefon bağlantı karekodu

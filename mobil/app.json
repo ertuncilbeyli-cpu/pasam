@@ -74,6 +74,7 @@
           "microphonePermission": "Kamerayla video çekerken ses kaydı için."
         }
       ]
-    ]
+    ],
+    "scheme": "com.ornek.pasam"
   }
 }

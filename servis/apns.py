@@ -53,6 +53,9 @@ def _post(sunucu, token, govde):
 
 
 def gonder(token, baslik, govde, veri=None):
+    if token.startswith("fcm:"):   # Android telefon (Firebase Cloud Messaging)
+        import fcm
+        return fcm.gonder(token[4:], baslik, govde, veri)
     if not HAZIR: return "hata"   # APNs anahtarı yapılandırılmamış: bildirim kapalı
     yuk = json.dumps({"aps": {"alert": {"title": baslik, "body": govde[:900]}, "sound": "default"}, **(veri or {})},
                      ensure_ascii=False)

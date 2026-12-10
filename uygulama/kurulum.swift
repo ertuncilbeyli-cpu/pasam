@@ -112,6 +112,10 @@ let ADIMLAR: [KurulumAdimi] = [
           anlatim: "Merhaba patron, ben Paşam. Bilgisayarında senin adına iş yapabilmem için birkaç izne ihtiyacım var. Her birini tek tek soracağım ve ne işe yaradığını söyleyeceğim. İstemediğini atlayabilirsin; verdiğin her izni istediğin zaman Sistem Ayarları'ndan geri alabilirsin. Hazırsan başlayalım.",
           neden: "Hiçbir izin sen onaylamadan açılmaz. Paşam'ın beyni senin kendi Claude hesabın; sesin ve konuşman bilgisayarında işlenir.",
           istegeBagli: false, dugme: "Başlayalım", ayarSayfasi: nil),
+    .init(id: "model", baslik: "Beynim: model ve efor", simge: "brain.head.profile",
+          anlatim: "Önce beynimi seçelim. Sonnet dengeli seçenek: hem akıllı hem hızlı, çoğu kişiye bu yeter. Opus en akıllısı ama daha yavaş ve kotanı daha çabuk bitirir. Haiku en hızlısı ve en ucuzu, basit sorular için iyidir. Efor ne kadar düşüneceğim demek: düşük hızlı cevap verir, yüksek zor işlerde daha dikkatli olur ama yavaşlar ve daha çok harcar. Ajan açtığımda onların modelini işe göre ben seçerim, onu sormuyorum.",
+          neden: "Sohbette Paşam'ın kendi modeli ve düşünme eforu. Sonradan bu pencereden değiştirebilirsin.",
+          istegeBagli: false, dugme: "Kaydet", ayarSayfasi: nil),
     .init(id: "mikrofon", baslik: "Mikrofon", simge: "mic",
           anlatim: "İlk izin mikrofon. Sen bana tıklayıp konuştuğunda sesini duymam için gerekli. Sesin bu bilgisayarda yazıya çevrilir, bir yere kaydedilmez.",
           neden: "Konuşarak soru sormak için.", istegeBagli: false, dugme: "Mikrofon izni ver",
@@ -160,6 +164,12 @@ let ADIMLAR: [KurulumAdimi] = [
     @Published var not_ = ""
     @Published var telefonKod: String? = nil
     @Published var tsDurum: (Bool, String?) = (false, nil)
+    // model/efor seçimi (servis/ayar.json: model, efor)
+    @Published var secModel = "sonnet"     // opus | sonnet | haiku | ozel
+    @Published var secEfor = "low"          // low | medium | high
+    @Published var ozelModel = ""
+    @Published var ozelAdres = ""
+    @Published var ozelAnahtar = ""
     weak var model: Model?
     var kapat: () -> Void = {}
     private var yoklayici: Timer?
@@ -170,6 +180,7 @@ let ADIMLAR: [KurulumAdimi] = [
 
     func basla() {
         if sira >= ADIMLAR.count { sira = 0 }
+        modelYukle()
         tazele(); anlat()
         yoklayici = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tazele() }
@@ -216,6 +227,7 @@ let ADIMLAR: [KurulumAdimi] = [
     // Her adımın gerçek durumunu sistemden okur (doğrulama)
     func tazele() {
         tamam["giris"] = true
+        tamam["model"] = (Sihirbaz.ayarOku()["model_secildi"] as? Bool) == true
         tamam["mikrofon"] = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
         tamam["ekran"] = CGPreflightScreenCaptureAccess()
         tamam["erisilebilirlik"] = AXIsProcessTrusted()
@@ -273,6 +285,8 @@ let ADIMLAR: [KurulumAdimi] = [
         switch adim.id {
         case "giris", "bitti":
             ileri()
+        case "model":
+            modelKaydet()
         case "mikrofon":
             AVCaptureDevice.requestAccess(for: .audio) { ok in
                 DispatchQueue.main.async {
@@ -380,6 +394,70 @@ let ADIMLAR: [KurulumAdimi] = [
         }
     }
 
+    // MARK: model / efor
+    static let ayarYolu = PASAM.appendingPathComponent("servis/ayar.json")
+    static func ayarOku() -> [String: Any] {
+        guard let v = try? Data(contentsOf: ayarYolu),
+              let j = try? JSONSerialization.jsonObject(with: v) as? [String: Any] else { return [:] }
+        return j
+    }
+
+    func modelYukle() {
+        let a = Sihirbaz.ayarOku()
+        let m = (a["model"] as? String ?? "sonnet").lowercased()
+        if ["opus", "sonnet", "haiku"].contains(m) { secModel = m }
+        else if let k = ["opus", "sonnet", "haiku"].first(where: { m.hasPrefix("claude-\($0)") }) { secModel = k }
+        else { secModel = "ozel"; ozelModel = a["model"] as? String ?? "" }
+        let e = (a["efor"] as? String ?? "low").lowercased()
+        secEfor = ["low", "medium", "high"].contains(e) ? e : "low"
+    }
+
+    func modelKaydet() {
+        let ad = secModel == "ozel" ? ozelModel.trimmingCharacters(in: .whitespacesAndNewlines) : secModel
+        guard !ad.isEmpty, ad.range(of: "^[A-Za-z0-9._:/@\\[\\]-]+$", options: .regularExpression) != nil else {
+            not_ = "Model adını yaz (ör. claude-sonnet-5-5 ya da sunucunun verdiği ad)."; return
+        }
+        if secModel == "ozel" && !ozelAnahtar.isEmpty {
+            guard anahtarYaz() else { not_ = "Anahtar kaydedilemedi."; return }
+        }
+        var a = Sihirbaz.ayarOku()
+        a["model"] = ad; a["efor"] = secEfor; a["model_secildi"] = true
+        guard let veri = try? JSONSerialization.data(withJSONObject: a, options: [.prettyPrinted, .sortedKeys]),
+              (try? veri.write(to: Sihirbaz.ayarYolu, options: .atomic)) != nil else {
+            not_ = "ayar.json yazılamadı. ./kur.sh çalıştı mı?"; return
+        }
+        ozelAnahtar = ""
+        servisiYenile()
+        tamam["model"] = true
+        let adlar = ["opus": "Opus", "sonnet": "Sonnet", "haiku": "Haiku"]
+        let eforlar = ["low": "düşük", "medium": "orta", "high": "yüksek"]
+        not_ = "Kaydedildi: \(adlar[ad] ?? ad), efor \(eforlar[secEfor] ?? secEfor). Paşam yeniden başlıyor."
+        konus("Tamam patron, \(adlar[ad] ?? "seçtiğin model") ve \(eforlar[secEfor] ?? "") eforla çalışacağım.")
+    }
+
+    /// Kendi API anahtarın (ve isteğe bağlı Anthropic uyumlu sunucu adresi) → servis/gizli/anthropic.env (izin 600).
+    /// Değer hiçbir yerde gösterilmez ya da kaydedilmez; yalnız bu dosyaya yazılır.
+    func anahtarYaz() -> Bool {
+        let gizli = PASAM.appendingPathComponent("servis/gizli")
+        let fm = FileManager.default
+        do {
+            try fm.createDirectory(at: gizli, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            var satir = "ANTHROPIC_API_KEY=\(ozelAnahtar.trimmingCharacters(in: .whitespacesAndNewlines))\n"
+            let adres = ozelAdres.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !adres.isEmpty { satir += "ANTHROPIC_BASE_URL=\(adres)\n" }
+            let yol = gizli.appendingPathComponent("anthropic.env")
+            fm.createFile(atPath: yol.path, contents: Data(satir.utf8), attributes: [.posixPermissions: 0o600])
+            try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: yol.path)
+            return true
+        } catch { return false }
+    }
+
+    /// Yeni model/anahtar servis yeniden başlayınca geçerli olur (uygulama bağlantı kopunca servisi kendisi başlatır).
+    func servisiYenile() {
+        let desen = PASAM.appendingPathComponent("servis/pasam.py").path
+        DispatchQueue.global().async { kabuk("/usr/bin/pkill", ["-f", desen], zamanAsimi: 5) }
+    }
+
     func yenidenBaslat() {
         UserDefaults.standard.set(sira, forKey: "kurulumSira")
         let yol = Bundle.main.bundlePath
@@ -418,6 +496,7 @@ struct KurulumGorunum: View {
                 }
             }
             Text(a.anlatim).font(.body).fixedSize(horizontal: false, vertical: true)
+            if a.id == "model" { modelKutusu }
             if a.id == "tailscale" { tailscaleKutusu }
             if !s.not_.isEmpty {
                 Text(s.not_).font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
@@ -432,6 +511,7 @@ struct KurulumGorunum: View {
                 if a.id != "giris" && a.id != "bitti" && s.tamam[a.id] != true {
                     Button(a.istegeBagli ? "Atla" : "Sonra") { s.ileri() }
                 }
+                if a.id == "model" && s.tamam["model"] == true { Button("Kaydet") { s.modelKaydet() } }
                 if s.tamam[a.id] == true && a.id != "giris" && a.id != "bitti" {
                     Button("Devam") { s.ileri() }.keyboardShortcut(.defaultAction)
                 } else {
@@ -440,7 +520,34 @@ struct KurulumGorunum: View {
             }
         }
         .padding(22)
-        .frame(width: 560, height: a.id == "tailscale" ? 600 : 400)
+        .frame(width: 560, height: a.id == "tailscale" ? 600 : (a.id == "model" ? (s.secModel == "ozel" ? 720 : 620) : 400))
+    }
+
+    @ViewBuilder var modelKutusu: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Picker("Model", selection: $s.secModel) {
+                Text("Sonnet: dengeli, önerilen").tag("sonnet")
+                Text("Opus: en akıllı, yavaş, en çok harcar").tag("opus")
+                Text("Haiku: en hızlı, en ucuz, basit işler").tag("haiku")
+                Text("Kendi API'n / başka model").tag("ozel")
+            }
+            .pickerStyle(.radioGroup)
+            Picker("Efor", selection: $s.secEfor) {
+                Text("Düşük").tag("low"); Text("Orta").tag("medium"); Text("Yüksek").tag("high")
+            }
+            .pickerStyle(.segmented)
+            Text("Düşük: hızlı ve az harcar (günlük sohbet için yeter). Orta: biraz daha düşünür. Yüksek: zor işlerde daha dikkatli ama yavaş ve daha çok token harcar.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if s.secModel == "ozel" {
+                TextField("Model adı (ör. claude-sonnet-5-5)", text: $s.ozelModel)
+                SecureField("API anahtarı (boş bırakırsan mevcut giriş kullanılır)", text: $s.ozelAnahtar)
+                TextField("Sunucu adresi (isteğe bağlı, Anthropic uyumlu)", text: $s.ozelAdres)
+                Text("Anahtar yalnız bu Mac'te, Paşam'ın gizli klasörüne yazılır. Paşam Claude Code üzerinde çalışır: Codex/OpenAI modelleri doğrudan desteklenmez; Anthropic uyumlu bir aracı sunucu (ör. LiteLLM) adresi verirsen denenebilir.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.gray.opacity(0.08)))
     }
 
     @ViewBuilder var tailscaleKutusu: some View {

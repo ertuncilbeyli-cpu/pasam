@@ -31,7 +31,7 @@ if len(sys.argv) > 1 and sys.argv[1] == "--son":
     sys.exit(0)
 a = argparse.ArgumentParser()
 a.add_argument("ad"); a.add_argument("klasor"); a.add_argument("gorev")
-a.add_argument("--model", default=json.loads((S / "ayar.json").read_text()).get("ajan_model", "claude-opus-5-5") if (S / "ayar.json").exists() else "claude-opus-5-5"); a.add_argument("--efor", default="medium")
+a.add_argument("--model", default="sonnet"); a.add_argument("--efor", default="medium")
 a.add_argument("--devam", action="store_true")
 a.add_argument("--oturum", help="belirli bir Claude Code oturumunu sürdür (claude --resume)")
 a.add_argument("--surdur", action="store_true", help="aynı adlı son ajanı sürdür")
@@ -56,6 +56,7 @@ klasor.mkdir(parents=True, exist_ok=True)
 # telefondan gelen dosyalar: ajan/oturum bunları okuyabilsin
 import yapilandirma
 GELEN = [str(yapilandirma.telefondan_gelen_klasoru())]
+import platform_uyum
 (S / "ajanlar" / "cikti").mkdir(parents=True, exist_ok=True)   # projelerin içine dosya bırakma
 cikti = S / "ajanlar" / "cikti" / f"{klasor.name}-{time.strftime('%Y%m%d-%H%M%S')}.txt"
 # Her ajana sabit kurallar (Paşam görev metnine yazmayı unutsa da geçerli)
@@ -70,7 +71,7 @@ AJAN_KURALLARI = """Paşam asistanının başlattığı bir ajansın; kullanıc�
 
 # Projede, masaüstündeki bir Claude Code oturumu gibi çalışır: projenin CLAUDE.md'si, notları, becerileri (skill),
 # .env/.secrets dosyaları (API anahtarları) ve gerekirse kullanıcının Chrome'u (Claude in Chrome) elinin altında.
-komut = ["claude", "-p", gorev.read_text(), "--model", g.model, "--effort", g.efor,
+komut = [platform_uyum.CLAUDE, "-p", gorev.read_text(), "--model", g.model, "--effort", g.efor,
          "--permission-mode", "acceptEdits", "--chrome",
          "--allowedTools", "Bash", "Read", "Edit", "Write", "Glob", "Grep", "WebFetch", "WebSearch", "Skill",
          "mcp__claude-in-chrome",
@@ -94,11 +95,10 @@ elif not g.devam:
 # Ortam: arka plan alt ajanlarını cevap bittikten sonra kapatma (varsayılan 10 dk sonra öldürülüyordu);
 # bağlamı ~400 bin tokende sıkıştır (Claude Code belgesi: CLAUDE_CODE_AUTO_COMPACT_WINDOW).
 ORTAM = {**os.environ, "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "0", "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000"}
-p = subprocess.Popen(komut, cwd=klasor, stdout=open(cikti, "w"), stderr=subprocess.STDOUT,
-                     stdin=subprocess.DEVNULL, start_new_session=True, env=ORTAM)
+p = platform_uyum.ayrik_baslat(komut, cwd=klasor, stdout=open(cikti, "w"), stderr=subprocess.STDOUT,
+                     stdin=subprocess.DEVNULL, env=ORTAM)
 # ajan çalışırken bilgisayar uyumasın (bitince kendiliğinden kalkar)
-subprocess.Popen(["caffeinate", "-i", "-w", str(p.pid)], start_new_session=True,
-                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+platform_uyum.uyanik_tut(pid=p.pid)
 (S / "ajanlar").mkdir(exist_ok=True)
 (S / "ajanlar" / f"{p.pid}.json").write_text(json.dumps(
     {"pid": p.pid, "ad": g.ad, "cikti": str(cikti), "klasor": str(klasor), "basla": int(time.time()), "oturum": oturum, "gorev": str(gorev),

@@ -10,11 +10,12 @@
 #   api_anahtari : kendi Anthropic API anahtarın; kurulum sorar, Mac'te gizli dosyaya yazar (repoya girmez)
 CLAUDE_GIRIS="abonelik"
 
-# Paşam'ın beyni olan model ve düşünme eforu (low | medium | high)
-PASAM_MODEL="sonnet"
-PASAM_EFOR="low"
-# Ayrı ajanların varsayılan modeli
-AJAN_MODEL="claude-opus-5-5"
+# Paşam'ın kendi (sohbet) modeli ve düşünme eforu. BOŞ bırakırsan kurulum penceresi sorar (önerilen).
+#   model: sonnet (dengeli) | opus (en akıllı, yavaş, çok harcar) | haiku (hızlı, ucuz) | tam model adı
+#   efor : low (hızlı) | medium | high (zor işlerde dikkatli, yavaş, çok harcar)
+# Ajanların modelini ve eforunu Paşam işe göre kendisi seçer (az token harcayacak şekilde).
+PASAM_MODEL=""
+PASAM_EFOR=""
 
 # Paşam'ın kod ve verilerinin kurulacağı yer (değiştirmen gerekmez)
 PASAM_EV="$HOME/Library/Application Support/Pasam"
@@ -60,3 +61,14 @@ APNS_ANAHTAR_DOSYASI=""
 # CarPlay (Apple'dan ayrı yetki başvurusu gerekir: belgeler/carplay-basvurusu.md)
 # Yetki gelene kadar "hayir" bırak; "evet" yetkisiz hesapta derlemeyi bozar.
 CARPLAY_ACIK="hayir"
+
+# ---------------------------------------------------------------- Android uygulaması (isteğe bağlı, deneysel)
+# Ayrıntı: belgeler/android.md. Paket adı boşsa IOS_BUNDLE_ID kullanılır (tire olmamalı).
+ANDROID_PAKET=""
+# Android bildirimleri için Firebase hizmet hesabı anahtarı (JSON). REPOYA KOYMA; boşsa
+# "<Paşam>/servis/gizli/firebase-hizmet-hesabi.json" aranır.
+FCM_HIZMET_HESABI=""
+
+# ---------------------------------------------------------------- Windows (deneysel)
+# Ses tanıma modeli (faster-whisper adı): large-v3-turbo (önerilen) | medium | small (zayıf bilgisayarda daha hızlı)
+WHISPER_MODELI="large-v3-turbo"

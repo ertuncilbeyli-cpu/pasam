@@ -45,6 +45,7 @@ def cep_sec(tel):
 
 
 def kisiler_al():
+    if sys.platform != "darwin": raise RuntimeError("Rehber yalnız Mac'te okunabiliyor")
     r = subprocess.run(["osascript", "-l", "JavaScript", "-e", JXA], capture_output=True, text=True, timeout=60)
     if r.returncode != 0:
         raise RuntimeError(r.stderr.strip() or "Kişiler okunamadı")

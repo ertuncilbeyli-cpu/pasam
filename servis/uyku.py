@@ -9,6 +9,8 @@ uyanınca yarım kalan işe devam edilir.
 Uyanma saatini kurmak yönetici yetkisi ister: /etc/sudoers.d/pasam-uyanma yalnız
 `pmset schedule wake` ve `pmset schedule cancel wake` komutlarına şifresiz izin verir."""
 import argparse, datetime as dt, json, subprocess, sys, time
+if sys.platform != "darwin":
+    sys.exit("Planlı uyku ve uyanma yalnız Mac'te var (pmset).")
 from pathlib import Path
 
 S = Path(__file__).resolve().parent

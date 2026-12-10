@@ -94,7 +94,7 @@ def main():
         else:
             a = uret(metin)
         if efekt is not None: a = efekt.isle(a)
-        a = np.concatenate([a, np.zeros(int(SR * 0.15), np.float32)])   # son hece oynatıcıda yutulmasın
+        a = np.concatenate([a, np.zeros(int(SR * 0.5), np.float32)])   # sessizlik payı: oynatıcı "bitti"yi erken verip oturumu kapatınca son hece yutulmasın
         m4a_yaz(a, MOBIL_SES / ad)
         m4a_yaz(a, MAC / ad)
         sure = round(len(a) / SR, 2)

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <title>Paşam</title>
+  <!-- three.js kurulumda (kur.ps1) resmi npm paketinden vendor/ klasörüne indirilir (MIT) -->
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/" } }
+  </script>
+  <link rel="stylesheet" href="stil.css">
+</head>
+<body>
+  <div id="panel" class="kapali">
+    <div id="ust">
+      <canvas id="kafa" title="Paşam (dokun)"></canvas>
+      <div id="yazilar">
+        <div id="durumYazi">Uyanıyor…</div>
+        <div id="bilgi"></div>
+      </div>
+      <span id="kota" class="gizli"></span>
+      <button id="mik" class="yuvarlak" title="Konuş (bas, konuş, yeniden bas)">
+        <svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg>
+      </button>
+      <button id="ac" class="yuvarlak" title="Sohbeti aç / kapat">
+        <svg viewBox="0 0 24 24"><path d="M7 10l5 5 5-5z"/></svg>
+      </button>
+    </div>
+    <div id="govde">
+      <div id="mesajlar"></div>
+      <div id="sira"></div>
+      <div id="secenekler"></div>
+      <div id="giris">
+        <textarea id="metin" rows="1" placeholder="Paşam'a yaz… (Enter gönderir, Shift+Enter yeni satır)"></textarea>
+        <button id="gonder" class="yuvarlak" title="Gönder">
+          <svg viewBox="0 0 24 24"><path d="M3 20.5 21 12 3 3.5v6.6L15 12 3 13.9z"/></svg>
+        </button>
+      </div>
+      <div id="alt">
+        <button id="sessiz" title="Sesi aç / kapat">
+          <svg viewBox="0 0 24 24"><path id="sesYolu" d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4z"/></svg>
+        </button>
+        <button id="iptal" title="Durdur">Durdur</button>
+        <span class="bosluk"></span>
+        <button id="kurulum" title="Kurulum penceresi (model, mikrofon, telefon)">Kurulum</button>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="uygulama.js"></script>
+</body>
+</html>

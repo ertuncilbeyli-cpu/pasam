@@ -42,7 +42,7 @@ source "$CONFIG"
 : ${PASAM_EV:="$HOME/Library/Application Support/Pasam"}
 : ${PROJELER_KLASORU:="$HOME/Projects"}
 : ${CLAUDE_GIRIS:=abonelik}
-: ${PASAM_MODEL:=sonnet}; : ${PASAM_EFOR:=low}; : ${AJAN_MODEL:=claude-opus-5-5}
+: ${PASAM_MODEL:=}; : ${PASAM_EFOR:=}   # boşsa kurulum penceresinde sorulur (varsayılan sonnet / low)
 : ${ISLEM_YETKISI:=evet}; : ${BASLANGICTA_AC:=evet}; : ${MAC_IMZA_KIMLIGI:=}
 : ${PASAM_SES:=varsayilan-erkek}; : ${TELEFONDAN_GELEN_KLASOR:=}
 : ${IOS_BUNDLE_ID:=com.ornek.pasam}; : ${APNS_ANAHTAR_KIMLIGI:=}; : ${APNS_ANAHTAR_DOSYASI:=}
@@ -244,7 +244,12 @@ import json, sys
 from pathlib import Path
 y = Path(sys.argv[1])
 a = json.loads(y.read_text()) if y.exists() else {}
-a.update({"model": "$PASAM_MODEL", "efor": "$PASAM_EFOR", "ajan_model": "$AJAN_MODEL", "ses": "$PASAM_SES",
+# model/efor: pasam.config'te yazılıysa o; değilse kurulum penceresinde seçilen (yoksa sonnet / low) korunur
+for k, v, vars in (("model", "$PASAM_MODEL", "sonnet"), ("efor", "$PASAM_EFOR", "low")):
+    if v: a[k] = v; a["model_secildi"] = True
+    else: a.setdefault(k, vars)
+a.pop("ajan_model", None)   # ajanların modeli/eforu işe göre Paşam'ca seçilir
+a.update({"ses": "$PASAM_SES",
           "islem_yetkisi": "$ISLEM_YETKISI" == "evet", "robot_ses": a.get("robot_ses"), "ses_iyilestir": False,
           "ortam_dinleme": a.get("ortam_dinleme", False)})
 y.write_text(json.dumps(a, ensure_ascii=False, indent=2))
@@ -254,8 +259,8 @@ PYEOF
 config_yaz() {  # $PASAM_EV/pasam.config: değişkenleri açılmış hâliyle (servis ve uygulama buradan okur)
   {
     print -r -- "# kur.sh tarafından $REPO/pasam.config'ten üretildi; değiştirmek için onu düzenleyip ./kur.sh çalıştır"
-    for v in CLAUDE_GIRIS PASAM_MODEL PASAM_EFOR AJAN_MODEL PASAM_EV PROJELER_KLASORU ISLEM_YETKISI PASAM_SES \
-             TELEFONDAN_GELEN_KLASOR IOS_BUNDLE_ID IOS_TAKIM_KIMLIGI APNS_ANAHTAR_KIMLIGI; do
+    for v in CLAUDE_GIRIS PASAM_MODEL PASAM_EFOR PASAM_EV PROJELER_KLASORU ISLEM_YETKISI PASAM_SES \
+             TELEFONDAN_GELEN_KLASOR IOS_BUNDLE_ID IOS_TAKIM_KIMLIGI APNS_ANAHTAR_KIMLIGI FCM_HIZMET_HESABI; do
       print -r -- "$v=\"${(P)v:-}\""
     done
   } > "$PASAM_EV/pasam.config"

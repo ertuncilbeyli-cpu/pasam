@@ -245,9 +245,15 @@ func durumRengi(_ d: String) -> NSColor {
     func iptal() { okunanId = nil; gonder(["tip": "iptal"]) }
     func sesAcKapa() { sessiz.toggle(); gonder(["tip": "sessiz", "acik": sessiz]) }
     /// mesajın yanındaki hoparlör: basınca okur, tekrar basınca durdurur
+    /// Paşam cevabı sesli okurken (ya da sesi hazırlanırken) son cevabın düğmesi de durdur olur
+    func okuyor(_ s: Mesaj) -> Bool {
+        let id = s.id.uuidString
+        if okunanId == id { return true }
+        return okunanId == nil && durum == "konusuyor" && !sessiz && mesajlar.last(where: { $0.tur == "o" })?.id == s.id
+    }
     func sesliOku(_ s: Mesaj) {
         let id = s.id.uuidString
-        if okunanId == id { okunanId = nil; gonder(["tip": "sesli_oku_dur"]); return }
+        if okuyor(s) { okunanId = nil; gonder(["tip": "sesli_oku_dur"]); return }
         okunanId = id
         gonder(["tip": "sesli_oku", "metin": s.metin, "id": id])
     }
@@ -737,11 +743,11 @@ struct SohbetGorunum: View {
                     .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.12)))
                     .textSelection(.enabled)
                 Button { m.sesliOku(s) } label: {
-                    Image(systemName: m.okunanId == s.id.uuidString ? "stop.fill" : "speaker.wave.2")
+                    Image(systemName: m.okuyor(s) ? "stop.fill" : "speaker.wave.2")
                         .font(.system(size: 10.5))
                 }
                 .buttonStyle(.plain).foregroundColor(.white.opacity(0.55))
-                .help(m.okunanId == s.id.uuidString ? "Okumayı durdur" : "Sesli oku")
+                .help(m.okuyor(s) ? "Okumayı durdur" : "Sesli oku")
                 .padding(.bottom, 6)
                 Spacer(minLength: 28)
             }

@@ -21,6 +21,7 @@ from robotses import RobotSes
 
 KOK = Path(__file__).resolve().parent
 import yapilandirma   # pasam.config, model önbelleği, (varsa) API anahtarı
+import platform_uyum   # Mac / Windows farkları
 os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
 PORT = 47800
 EV = Path.home()
@@ -94,6 +95,11 @@ Kurallar:
   * CarPlay: kullanıcı ARABA KULLANIYOR, ekrana bakamaz. EN FAZLA 1-2 kısa cümle; liste, sayı yığını, bağlantı, dosya adı,
     "ekrana bak", "telefona gönderdim bak" yok. Tıklama/ekran işi yok. Soru sorman gerekirse sesle cevaplanacak kadar
     basit sor (evet/hayır). Uzun işi ajana ver, "bitince söylerim" de; ayrıntıyı sonra telefonda okumak için sakla.
+    CarPlay GÜVENLİK KURALI (araçta başka insanlar da konuşabilir): bilgi/okuma soruları (hava, takvim, durum, "ne var")
+    ikinci onay istemez. İŞLEM isteklerinde (dosya/ajan başlatma, kod/ayar değişikliği, not/mesaj ekleme vb.) önce isteği
+    tek cümleyle tekrar et ve onay iste; "evet" gelince bir kez daha kısaca teyit et ("Emin misin patron, yapıyorum?") ve
+    ikinci "evet"ten sonra yap. Dosya/proje silme, toplu değişiklik, mesaj/mail gönderme, ödeme/satın alma, yayınlama/deploy
+    ya da mantıksız/şüpheli istekleri onay gelse bile YAPMA: "Bunu arabadan yapmam patron, bilgisayar başında söyle." de.
   * Siri: kullanıcı Siri'ye sordu; tek kısa cevap, ekran yok, takip sorusu sorma.
   * "sesli" mesaj sesten yazıya çevrildi: yanlış duyulmuş olabilir, anlamsız ya da riskli görünüyorsa önce sor.
 - Bir araç kullanmadan hemen önce ne yapacağını tek kısa cümleyle söyle (ör. "Dur patron, maillerine bakıyorum."). Böylece
@@ -119,7 +125,13 @@ Kurallar:
   ("ben aktifken") önce haber ver. Şifre alanına yazma, satın alma/gönder/sil düğmesine basmadan önce SOR.
 - AYRI AJAN başlatabilirsin (uzun ya da zor işler, kullanıcı isterse): görevi bir dosyaya yaz, sonra
   "{KOK}/ajan.py" "<konuyu anlatan kısa ad>" <çalışma klasörü> <görev dosyası> [--model M] [--efor E] [--konu "kısa konu"]
-  [--surdur | --oturum <kimlik>]. Varsayılan claude-opus-5-5, medium. AÇMADAN ÖNCE "{KOK}/ajan.py" --son ile son ajanlara bak:
+  [--surdur | --oturum <kimlik>].
+  MODEL VE EFORU İŞE GÖRE SEN SEÇ, gereksiz token harcatma (kullanıcı açıkça söylemedikçe):
+  * basit okuma, özet, rapor, durum/log kontrolü → --model haiku --efor low
+  * orta iş (birkaç dosyada düzenleme, araştırma, belge/metin yazma, küçük hata) → --model sonnet --efor medium
+  * zor kod (mimari, karmaşık hata ayıklama, çok dosyalı büyük değişiklik) → --model opus --efor medium;
+    çok zor ya da kritikse --efor high. Emin değilsen sonnet + medium. Kullanıcı model/efor söylerse ona uy.
+  AÇMADAN ÖNCE "{KOK}/ajan.py" --son ile son ajanlara bak:
   * Aynı konunun devamıysa ve ilgili ajan son ~24 saatte kullanıldıysa onu sürdür: aynı adla --surdur (o adlı son
     ajan) ya da --oturum <kimlik>. Görev dosyasına yalnız yeni isteği yaz; ajan önceki konuşmayı hatırlar.
   * Konu farklıysa, ajan eskiyse ya da bağlamı büyükse (200k token üstü) yeni adla yeni ajan aç ve görev dosyasının
@@ -169,6 +181,13 @@ Kurallar:
   "{KOK}/medya.py" <dosya> [<dosya> ...] [--aciklama "kısa not"] ile gönder. Dosya telefondaki Paşam uygulamasında
   sohbette açılır ve Medya arşivine girer. Ekran için önce ekran.sh, sonra yazdığı dosyayı medya.py ile gönder.
   Çok dosya varsa önce kaç tane olduğunu söyle; 20'den fazlaysa sor. Dosyayı taşıma, silme: medya.py kopyalamaz.
+- VİDEO / SES DÜZENLEME (ffmpeg): "{KOK}/video.py" ile. İşler: bilgi, kes, birlestir, altyazi, muzik, boyut, cevir,
+  sikistir, kare, sessiz, ekran. Örnekler: video.py kes <dosya> 00:01:10 00:01:45 · video.py birlestir a.mp4 b.mp4
+  -o son.mp4 · video.py altyazi v.mp4 a.srt (SRT'yi gerekirse sen yaz) · video.py muzik v.mp4 m.mp3 --seviye 0.2 ·
+  video.py boyut v.mp4 1080 1920 --kirp (dikey) · video.py cevir v.mp4 v.gif · video.py sikistir v.mp4 ·
+  video.py kare v.mp4 3 · video.py ekran (ekran görüntüsü). Araç çıktı yolunu yazar; kullanıcı isterse medya.py ile
+  telefona gönder. Kaynak dosyanın üzerine YAZMA, hep yeni dosya üret. Telefondan gelen dosyalar (mesajdaki
+  "Tam yolu") da düzenlenebilir. Çok adımlı/animasyonlu montajı ajana ver.
 - NOT DEFTERİ: Kullanıcı telefondaki Not defterinde başlıklar (ör. firma adı) altında not mesajları tutar; her notun
   durumu Bekliyor, Yapılıyor ya da Yapıldı. "Acme notlarında ne var", "şu notu yapıldı yap", "Acme'ye not ekle"
   gibi isteklerde "{KOK}/notlar.py" kullan:
@@ -223,6 +242,7 @@ Kurallar:
 
 Proje haritası ({yapilandirma.PROJELER} altındaki klasörler):
 {{harita}}"""
+KISILIK = platform_uyum.istemi_uyarla(KISILIK)   # Windows: araç komutları ve notlar
 
 durum = {"ad": "bekliyor"}
 SES_KILIDI = threading.Lock()
@@ -279,8 +299,7 @@ def medya_onizleme_yap(o):
     hedef = MEDYA_ONIZLEME / f"{o['id']}.jpg"
     try:
         if o["tur"] == "resim":
-            subprocess.run(["sips", "-s", "format", "jpeg", "-Z", "480", o["yol"], "--out", str(hedef)],
-                           capture_output=True, timeout=30)
+            platform_uyum.kucuk_resim(o["yol"], str(hedef), 480)
         elif o["tur"] == "video":
             subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", "0.5", "-i", o["yol"], "-frames:v", "1",
                             "-vf", "scale=480:-2", str(hedef)], capture_output=True, timeout=30)
@@ -1247,7 +1266,7 @@ class Dinleyici:
 
 
 def yaziya_cevir(ses):
-    import mlx_whisper
+    from platform_uyum import whisper as mlx_whisper   # Windows'ta faster-whisper
     if len(ses) < 16000 * 0.4:
         return ""
     # neredeyse sessiz kayıt: Whisper boşluğu altyazı uydurmasıyla doldurur, hiç yollama
@@ -1359,7 +1378,7 @@ class Beyin:
         if self.izinli:  # açık araçlar sorulmadan çalışsın (başsız modda onay verecek kimse yok)
             komut += ["--allowedTools", *sorted(self.izinli)]
         # ekran görüntüsü vb. geçici dosyalar /tmp'de; başsız modda dizin dışı okumaya onay verecek kimse yok
-        komut += ["--add-dir", "/tmp", "/private/tmp", str(EKRAN_DIZINI), str(GELEN_DIZINI)]
+        komut += ["--add-dir", *([tempfile.gettempdir()] if platform_uyum.WINDOWS else ["/tmp", "/private/tmp"]), str(EKRAN_DIZINI), str(GELEN_DIZINI)]
         if self.oturum:
             komut += ["--resume", self.oturum]
         self.surec = s = await asyncio.create_subprocess_exec(
@@ -1499,13 +1518,15 @@ class Beyin:
                 self.k.soyle("Patron oturumun kapanmış, terminalde claude auth login yazıp giriş yapman lazım.")
         # telefon hâlâ konuşuyorsa "bitti" deme: yoksa durum/bildirim sesi yarıda kesiyordu
         self.ses_bekliyor = True   # cevap tamam, yalnız ses bitiyor: yeni mesaj sırada beklemesin, sesi kessin
+        # seçenek düğmeleri metin biter bitmez (ses daha sürerken) gitsin: basılınca yeni mesaj sesi keser,
+        # cevap hemen sorulur (ses_bekliyor → mesgul_mu() False). Telefon senkron yazıda düğmeyi yazı açılınca gösterir.
+        if not hata:
+            self._secenek(secenekleri_ayikla(tam) or secenek_tahmin(tam))
         while gecerli() and (not self.k.bos_mu() or (self.k.hedef == "telefon" and telefonlar
                                                       and time.time() < self.k.telefon_bitis + 0.4)):
             self._durum("konusuyor"); await asyncio.sleep(0.2)
         if not gecerli():
             return
-        if not hata:
-            self._secenek(secenekleri_ayikla(tam) or secenek_tahmin(tam))
         self._gonder(tip="bitti")
         self._durum("bekliyor")
         return (f"Hata: {hata[:300]}" if hata and not tam.strip() else secenek_temizle(tam).strip())
@@ -1561,7 +1582,7 @@ def ortam_kaydi(sure):
 
 
 def ortam_yaziya(ses):
-    import mlx_whisper
+    from platform_uyum import whisper as mlx_whisper   # Windows'ta faster-whisper
     r = mlx_whisper.transcribe(ses, path_or_hf_repo="mlx-community/whisper-large-v3-turbo", language="tr",
                                condition_on_previous_text=False)
     parcalar = [s["text"] for s in r.get("segments", []) if s.get("no_speech_prob", 0) < 0.6]
@@ -1660,8 +1681,7 @@ async def uyanma_izle():
             if _dt.datetime.now() < _dt.datetime.fromisoformat(p["saat"]): continue
             UYANINCA.unlink()
             # iş sürerken yeniden uyumasın (2 saat; iş erken biterse sistem normal uyku ayarına döner)
-            subprocess.Popen(["caffeinate", "-i", "-t", "7200"], start_new_session=True,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            platform_uyum.uyanik_tut(7200)
             await asyncio.sleep(15)   # ağ (Wi-Fi, Tailscale) gelsin
             gorev = (p.get("gorev") or "").strip()
             print("planlı uyanma:", p, flush=True)
@@ -1734,14 +1754,13 @@ ajan_durumu = {"liste": []}
 
 
 def _yasiyor(pid):
-    try: os.kill(pid, 0); return True
-    except ProcessLookupError: return False
-    except PermissionError: return True
+    return platform_uyum.pid_yasiyor(pid)   # Windows'ta os.kill(pid, 0) süreci öldürür
 
 
 async def _surecler():
     """Kayıt dışı başlatılmış ajanları bul: arka plana atılmış (ppid=1) 'claude -p' süreçleri.
     Paşam'ın kendi beyni ve Claude uygulamasının oturumları stream-json kullanır / uygulamanın çocuğudur."""
+    if platform_uyum.WINDOWS: return {}   # kayıt dışı ajan taraması (ps) yalnız Mac'te
     s = await asyncio.create_subprocess_exec("ps", "-axo", "pid=,ppid=,command=", stdout=asyncio.subprocess.PIPE)
     cikti, _ = await s.communicate()
     bulunan = {}
@@ -1756,6 +1775,7 @@ async def _surecler():
 
 async def _surec_bilgisi(pid):
     """lsof ile çalışma klasörü ve çıktı dosyası (stdout)."""
+    if platform_uyum.WINDOWS: return "", ""
     s = await asyncio.create_subprocess_exec("lsof", "-a", "-p", str(pid), "-d", "cwd,1", "-Fn",
                                              stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
     cikti, _ = await s.communicate()
@@ -1935,7 +1955,7 @@ async def baglanti(ws, telefon=False):
     if kota: await ws.send(json.dumps({"tip": "kota", **kota}))
     await ws.send(json.dumps({"tip": "sessiz", "acik": SESSIZ[kaynak]}))
     await ws.send(json.dumps({"tip": "sira", "liste": sira_disari()}, ensure_ascii=False))
-    if son_secenekler and durum["ad"] == "bekliyor":
+    if son_secenekler and durum["ad"] in ("bekliyor", "konusuyor"):   # seçenekler ses sürerken de geçerli
         await ws.send(json.dumps({"tip": "secenekler", "secenekler": son_secenekler}, ensure_ascii=False))
     try:
         async for veri in ws:

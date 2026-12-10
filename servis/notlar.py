@@ -10,7 +10,9 @@ Veri servis/notlar.json'da; servis (pasam.py) bu modülü içe aktarır, Paşam 
   notlar.py ekle "<başlık adı>" "<metin>"          başlık yoksa açılır
 
 Silinen not/başlıklar notlar-silinen.json'a yedeklenir (geri alınabilir)."""
-import fcntl, json, sys, time, uuid
+import json, sys, time, uuid
+try: import fcntl
+except ImportError: fcntl = None   # Windows
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -43,6 +45,14 @@ def _yaz(v):
 def _kilitli():
     """Servis ile komut satırı aynı anda yazmasın."""
     with open(KILIT, "a") as k:
+        if fcntl is None:   # Windows: msvcrt ile ilk baytı kilitle
+            import msvcrt
+            while True:
+                try: k.seek(0); msvcrt.locking(k.fileno(), msvcrt.LK_LOCK, 1); break
+                except OSError: time.sleep(0.05)
+            try: yield
+            finally: k.seek(0); msvcrt.locking(k.fileno(), msvcrt.LK_UNLCK, 1)
+            return
         fcntl.flock(k, fcntl.LOCK_EX)
         try: yield
         finally: fcntl.flock(k, fcntl.LOCK_UN)

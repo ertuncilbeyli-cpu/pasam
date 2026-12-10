@@ -1,6 +1,6 @@
 """Paşam yapılandırması: kurulumun yazdığı pasam.config'i okur (KEY="değer" satırları) ve ortamı hazırlar.
 
-Kurulum yeri (PASAM_EV, varsayılan ~/Library/Application Support/Pasam) yapısı:
+Kurulum yeri (PASAM_EV; Mac: ~/Library/Application Support/Pasam, Windows: %LOCALAPPDATA%\\Pasam) yapısı:
   pasam.config        kur.sh'nin ürettiği, değişkenleri açılmış yapılandırma
   .venv/              Paşam'a özel Python ortamı
   modeller/hf/        Hugging Face önbelleği (ses motoru + ses tanıma modelleri)
@@ -64,14 +64,17 @@ def ortami_hazirla():
     os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
     # Paşam'ın araçları (#!/usr/bin/env python3) Paşam'ın kendi Python ortamıyla çalışsın; Homebrew araçları da bulunsun
     import sys
-    yollar = [str(Path(sys.executable).parent), "/opt/homebrew/bin", "/usr/local/bin"]
-    mevcut = os.environ.get("PATH", "/usr/bin:/bin:/usr/sbin:/sbin").split(":")
-    os.environ["PATH"] = ":".join(dict.fromkeys(yollar + mevcut))
+    yollar = [str(Path(sys.executable).parent)]
+    if sys.platform == "darwin": yollar += ["/opt/homebrew/bin", "/usr/local/bin"]
+    mevcut = os.environ.get("PATH", "/usr/bin:/bin:/usr/sbin:/sbin").split(os.pathsep)
+    os.environ["PATH"] = os.pathsep.join(dict.fromkeys(yollar + mevcut))
+    # Kendi API anahtarın (kur.sh ya da kurulum penceresi yazar): Claude Code bu değişkenleri okur
     env = GIZLI / "anthropic.env"
     if env.is_file():
         for satir in env.read_text().splitlines():
-            if satir.startswith("ANTHROPIC_API_KEY="):
-                os.environ["ANTHROPIC_API_KEY"] = satir.split("=", 1)[1].strip()
+            k, _, v = satir.partition("=")
+            if k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL") and v.strip():
+                os.environ[k] = v.strip()
 
 
 ortami_hazirla()

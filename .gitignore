@@ -80,3 +80,13 @@ xcuserdata/
 modeller/
 uygulama/dokunma/
 mobil/assets/dokunma/
+
+# --- Windows: kurulumda indirilen/üretilen
+windows/arayuz/vendor/
+windows/arayuz/dokunma/
+windows/kurulum.json
+# --- Android: prebuild çıktısı ve Firebase yapılandırması (gizli)
+mobil/android/
+mobil/google-services.json
+**/firebase-hizmet-hesabi*.json
+**/*-firebase-adminsdk-*.json

@@ -1,0 +1,53 @@
+/* Paşam Windows paneli: ekranın tepesinden sarkan siyah "çentik" (Mac'teki çentik arayüzünün karşılığı) */
+:root {
+  --renk: rgb(255, 115, 32);
+  --zemin: #0b0b0d;
+  --kart: rgba(255, 255, 255, 0.06);
+  --cizgi: rgba(255, 255, 255, 0.09);
+  --yazi: #f2f2f2;
+  --soluk: #8e8e93;
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; height: 100%; background: transparent; color: var(--yazi); overflow: hidden;
+  font: 13px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; user-select: none;
+}
+#panel {
+  position: absolute; inset: 0; background: var(--zemin); border: 1px solid var(--cizgi); border-top: none;
+  border-radius: 0 0 22px 22px; display: flex; flex-direction: column; overflow: hidden;
+}
+#ust { display: flex; align-items: center; gap: 8px; height: 58px; padding: 0 10px 0 6px; flex: none; }
+#kafa { width: 66px; height: 56px; cursor: pointer; flex: none; }
+#yazilar { flex: 1; min-width: 0; cursor: pointer; }
+#durumYazi { font-weight: 600; color: var(--renk); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#bilgi { color: var(--soluk); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+button { font: inherit; color: var(--yazi); background: var(--kart); border: 1px solid var(--cizgi); border-radius: 10px;
+  padding: 6px 10px; cursor: pointer; }
+button:hover { background: rgba(255, 255, 255, 0.12); }
+button svg { width: 18px; height: 18px; fill: currentColor; display: block; }
+.yuvarlak { width: 34px; height: 34px; padding: 0; border-radius: 17px; display: grid; place-items: center; flex: none; }
+#mik.aktif { background: var(--renk); color: #000; border-color: transparent; }
+#ac svg { transition: transform .2s; }
+#panel.acik #ac svg { transform: rotate(180deg); }
+#govde { display: none; flex: 1; flex-direction: column; min-height: 0; border-top: 1px solid var(--cizgi); }
+#panel.acik #govde { display: flex; }
+#mesajlar { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; user-select: text; }
+.mesaj { max-width: 85%; padding: 8px 12px; border-radius: 16px; white-space: pre-wrap; word-wrap: break-word; }
+.mesaj.ben { align-self: flex-end; background: #2a2a30; border-bottom-right-radius: 5px; }
+.mesaj.o { align-self: flex-start; background: var(--kart); border: 1px solid var(--cizgi); border-bottom-left-radius: 5px; }
+.mesaj.bilgi { align-self: center; color: var(--soluk); font-size: 12px; padding: 2px 8px; }
+.mesaj.hata { align-self: center; color: #ff6b5b; font-size: 12px; }
+#sira, #secenekler { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px; }
+#secenekler button { border-color: var(--renk); color: var(--renk); border-radius: 14px; }
+.siraOge { font-size: 12px; color: var(--soluk); background: var(--kart); border-radius: 12px; padding: 3px 8px; }
+.siraOge b { cursor: pointer; margin-left: 6px; color: var(--yazi); }
+#giris { display: flex; gap: 8px; padding: 10px 12px 6px; align-items: flex-end; }
+#metin { flex: 1; resize: none; max-height: 120px; background: var(--kart); color: var(--yazi); border: 1px solid var(--cizgi);
+  border-radius: 14px; padding: 8px 12px; font: inherit; outline: none; }
+#metin:focus { border-color: var(--renk); }
+#alt { display: flex; gap: 6px; padding: 4px 12px 12px; align-items: center; }
+.bosluk { flex: 1; }
+#kota { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 9px; border: 1px solid currentColor; }
+.gizli { display: none !important; }
+::-webkit-scrollbar { width: 8px; }
+::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.15); border-radius: 4px; }

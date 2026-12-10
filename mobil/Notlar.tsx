@@ -1,9 +1,10 @@
 // Paşam not defteri: başlıklar (ör. firma adı) ve her başlıkta kendine mesaj atar gibi not balonları.
 // Veri Mac'teki serviste (servis/notlar.json); websocket'le gelir/gider. Medya, sohbetteki gibi /medya/yukle ile yüklenir.
 // Bir nota dokun: Bekliyor → Yapılıyor → Yapıldı. Uzun bas: düzenle / durum seç / sil.
+import { ActionSheetIOS, alertPrompt } from './AndroidKatman';   // Android karşılıkları
 import { useEffect, useRef, useState } from 'react';
 import {
-  ActionSheetIOS, ActivityIndicator, Alert, FlatList, Image, Keyboard, Pressable, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, Alert, FlatList, Image, Keyboard, Pressable, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
@@ -68,7 +69,7 @@ export function NotDefteri({ adres, basliklar, gonder, medyaAc, susturt, sesAyar
     notGuncelle(n.id, { durum: d });
     gonder({ tip: 'not_durum', id: n.id, durum: d });
   };
-  const duzenle = (n: Not) => Alert.prompt('Notu düzenle', undefined, [
+  const duzenle = (n: Not) => alertPrompt('Notu düzenle', undefined, [
     { text: 'Vazgeç', style: 'cancel' },
     { text: 'Kaydet', onPress: (t?: string) => {
       if (!(t ?? '').trim() && !n.medya) return;
@@ -90,14 +91,14 @@ export function NotDefteri({ adres, basliklar, gonder, medyaAc, susturt, sesAyar
   };
 
   // ---- başlıklar ----
-  const yeniBaslik = () => Alert.prompt('Yeni başlık', 'Örneğin firma adı.', [
+  const yeniBaslik = () => alertPrompt('Yeni başlık', 'Örneğin firma adı.', [
     { text: 'Vazgeç', style: 'cancel' },
     { text: 'Aç', onPress: (t?: string) => { if ((t ?? '').trim()) gonder({ tip: 'not_baslik_ekle', ad: (t ?? '').trim() }); } },
   ], 'plain-text');
   const baslikMenu = (b: NotBaslik) => ActionSheetIOS.showActionSheetWithOptions(
     { options: ['Vazgeç', 'Yeniden adlandır', 'Başlığı sil'], cancelButtonIndex: 0, destructiveButtonIndex: 2, title: b.ad },
     (i) => {
-      if (i === 1) Alert.prompt('Başlığı adlandır', undefined, [
+      if (i === 1) alertPrompt('Başlığı adlandır', undefined, [
         { text: 'Vazgeç', style: 'cancel' },
         { text: 'Kaydet', onPress: (t?: string) => { if ((t ?? '').trim()) gonder({ tip: 'not_baslik_adlandir', id: b.id, ad: (t ?? '').trim() }); } },
       ], 'plain-text', b.ad);

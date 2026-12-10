@@ -1,20 +1,23 @@
 // Paşam — telefondan Mac'teki Paşam'la konuşma uygulaması.
 // Mac'teki servis (servis/pasam.py) telefon kapısını 127.0.0.1:47801'de açar; Tailscale serve bunu
 // https://<mac>.<tailnet>.ts.net adresine taşır. Bağlantı kodu: wss://<adres>/?jeton=<jeton>
+import { ActionSheetIOS, alertPrompt, AndroidKatman } from './AndroidKatman';   // Android karşılıkları
 import Svg, { Path } from 'react-native-svg';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActionSheetIOS, ActivityIndicator, Alert, Animated, AppState, Image, FlatList, Keyboard, KeyboardAvoidingView, Linking, Platform, Pressable,
+  ActivityIndicator, Alert, Animated, AppState, Image, FlatList, Keyboard, KeyboardAvoidingView, Linking, Platform, Pressable,
   StyleSheet, Text, TextInput, View,
   ScrollView,
 } from 'react-native';
 import Kafa from './Kafa';
+import { Ikon, IKON_TURUNCU } from './Ikon';
 import { bildirimDokunusu, pushTokenAl, rozetiSil } from './Bildirim';
 import { NotDefteri, type NotBaslik } from './Notlar';
 import { Goruntuleyici, MedyaArsivi, MedyaBalon, medyaAdresi, type MedyaOge } from './Medya';
 import { MacEkrani, MacEkraniSimge, type EkranDinleyici } from './MacEkrani';
 import { CanliAyar } from './CanliEtkinlik';
+import { canliGuncelle } from './CanliBildirim';
 import { DokunmaSesi } from './Dokunma';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
@@ -321,6 +324,8 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
   const [durum, setDurum] = useState('baglaniyor');
   const [mesajlar, setMesajlar] = useState<Mesaj[]>([]);
   const [ajanlar, setAjanlar] = useState<string[]>([]);
+  // Android: Paşam/ajan çalışırken süren bildirim (iOS'taki Canlı Etkinlik'in karşılığı)
+  useEffect(() => { canliGuncelle(durum, ajanlar); }, [durum, ajanlar]);
   const [secenekler, setSecenekler] = useState<string[]>([]);
   // Paşam meşgulken gönderilen, serviste sırada bekleyen mesajlar (✕ ile sıradan çıkarılır)
   const [sira, setSira] = useState<{ id: string; metin: string; kaynak?: string }[]>([]);
@@ -376,23 +381,35 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
   const bekleyenler = useRef<Tutucu[]>([]);   // önceki cevaplardan sesi henüz çalmamış yazısı olanlar
   const sesZaman = useRef(0);
   const ses = useRef(new SesKuyrugu(setSesCaliyor)).current;
+  // servis seçenekleri metin biter bitmez (ses sürerken) yollar; senkron yazıda düğmeler yazının
+  // tamamı ekranda açılınca görünsün (sesin bitmesi beklenmez)
+  const bekleyenSecenek = useRef<string[] | null>(null);
+  const secenekKontrol = useCallback(() => {
+    const b = bekleyenSecenek.current;
+    if (!b) return;
+    const acik = [...bekleyenler.current, cevap.current].every((h) => !h.son.slice(Math.max(h.goster, h.ofset)).trim());
+    if (acik) { bekleyenSecenek.current = null; setSecenekler(b); }
+  }, []);
   const yaziAc = useCallback((h: Tutucu) => {
     const parca = h.son.slice(h.ofset, Math.max(h.goster, h.ofset)).trim();
-    if (!parca) return;
-    if (h.id === null) {
-      const id = yeniId(); h.id = id;
-      setMesajlar((m) => [...m, { id, tur: 'o', metin: parca, zaman: Date.now() }]);
-    } else {
-      const id = h.id;
-      setMesajlar((m) => m.map((x) => (x.id === id ? { ...x, metin: parca } : x)));
+    if (parca) {
+      if (h.id === null) {
+        const id = yeniId(); h.id = id;
+        setMesajlar((m) => [...m, { id, tur: 'o', metin: parca, zaman: Date.now() }]);
+      } else {
+        const id = h.id;
+        setMesajlar((m) => m.map((x) => (x.id === id ? { ...x, metin: parca } : x)));
+      }
     }
-  }, []);
+    secenekKontrol();
+  }, [secenekKontrol]);
   const hepsiniAc = useCallback(() => {
     for (const h of [...bekleyenler.current, cevap.current]) {
       if (h.goster < h.son.length) { h.goster = h.son.length; yaziAc(h); }
     }
     bekleyenler.current = [];
-  }, [yaziAc]);
+    secenekKontrol();
+  }, [yaziAc, secenekKontrol]);
   useEffect(() => {
     ses.sesSec();
     // iPhone sesi bitince Mac'e haber ver: "bitti"yi ve bildirimi o zaman göndersin
@@ -435,7 +452,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
       case 'kota': setKota({ haftalik: o.haftalik, sifirlanma: o.sifirlanma }); break;
       case 'sessiz': setSessiz(!!o.acik); break;
       case 'kullanici':
-        setSecenekler([]);
+        setSecenekler([]); bekleyenSecenek.current = null;
         // yeni tur başladı (ör. sıradaki mesaj): önceki cevabın telefonda hâlâ çalan sesi sussun
         if (ses.aktifMi) ses.sustur();
         hepsiniAc();
@@ -488,7 +505,12 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         if (o.ofset) { cevap.current.ofset = cevap.current.goster = Number(o.ofset) || 0; }
         break;
       case 'ajanlar': setAjanlar(o.adlar ?? []); break;
-      case 'secenekler': setSecenekler(Array.isArray(o.secenekler) ? o.secenekler : []); break;
+      case 'secenekler': {
+        const l: string[] = Array.isArray(o.secenekler) ? o.secenekler : [];
+        if (!l.length) { bekleyenSecenek.current = null; setSecenekler([]); break; }
+        bekleyenSecenek.current = l; secenekKontrol();   // yazı hâlâ açılıyorsa (senkron) açılınca görünür
+        break;
+      }
       case 'sira': setSira(Array.isArray(o.liste) ? o.liste : []); break;
       case 'ses': if (o.veri) ses.ekle(o.veri, o.bicim, o.metinler, o.sure); break;
       case 'konus': if (o.metin) ses.konus(o.metin); break;
@@ -505,7 +527,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         setAjanAktif(!!o.aktif);
         break;
     }
-  }, [ses, yaziAc, hepsiniAc]);
+  }, [ses, yaziAc, hepsiniAc, secenekKontrol]);
 
   // bağlantı + otomatik yeniden bağlanma
   useEffect(() => {
@@ -747,10 +769,14 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
   const iptal = () => { ses.sustur(); setOkunanId(null); gonder({ tip: 'iptal' }); };
   // Paşam cevabı sesli okurken son cevabın hoparlörü durdur düğmesi olur (yalnız sesi keser, işi iptal etmez)
   const canliId = sesCaliyor && !okunanId ? [...mesajlar].reverse().find((x) => x.tur === 'o')?.id ?? null : null;
+  // sesi hazırlanıyor/bekleniyor (henüz çalmıyor): düğme durdur + küçük yükleniyor halkası
+  const sonCevapId = [...mesajlar].reverse().find((x) => x.tur === 'o')?.id ?? null;
+  const bekleyenId = okunanId && !sesCaliyor ? okunanId
+    : (durum === 'konusuyor' && !sesCaliyor && !sessiz ? sonCevapId : null);
   const sesliOku = (item: Mesaj) => {
     Haptics.selectionAsync().catch(() => {});
     ses.sustur();
-    if (canliId === item.id) { gonder({ tip: 'sesli_oku_dur' }); return; }
+    if (canliId === item.id || bekleyenId === item.id) { setOkunanId(null); gonder({ tip: 'sesli_oku_dur' }); return; }
     if (okunanId === item.id) { setOkunanId(null); gonder({ tip: 'sesli_oku_dur' }); return; }
     setOkunanId(item.id);
     gonder({ tip: 'sesli_oku', metin: item.metin, id: item.id });
@@ -773,8 +799,11 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
             {!!saat && <Text style={s.saat}>{saat}</Text>}
           </View>
           <Pressable onPress={() => sesliOku(item)} hitSlop={10} style={s.okuDugme}
-            accessibilityLabel={okunanId === item.id || canliId === item.id ? 'Okumayı durdur' : 'Sesli oku'}>
-            <Text style={s.okuSimge}>{okunanId === item.id || canliId === item.id ? '⏹' : '🔊'}</Text>
+            accessibilityLabel={okunanId === item.id || canliId === item.id || bekleyenId === item.id ? 'Okumayı durdur' : 'Sesli oku'}>
+            {okunanId === item.id || canliId === item.id || bekleyenId === item.id
+              ? <Ikon ad="durdur" boyut={bekleyenId === item.id ? 12 : 22} renk={IKON_TURUNCU} />
+              : <Ikon ad="hoparlor" boyut={22} renk="#fff" />}
+            {bekleyenId === item.id && <ActivityIndicator size="small" color={IKON_TURUNCU} style={StyleSheet.absoluteFill} />}
           </Pressable>
         </View>
       );
@@ -810,7 +839,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
 
   // ajan yönetimi: ad verilen ajan otomatik arşive girmez; silme kalıcı değil (kayıt arşive, çıktı Çöp Kutusu'na)
   const ajanAdlandir = (item: AjanOzet) => {
-    Alert.prompt('Ajanı adlandır', 'Adı verilen ajan otomatik arşive alınmaz. Paşam bu adla sürdürebilir.', [
+    alertPrompt('Ajanı adlandır', 'Adı verilen ajan otomatik arşive alınmaz. Paşam bu adla sürdürebilir.', [
       { text: 'Vazgeç', style: 'cancel' },
       { text: 'Kaydet', onPress: (ad?: string) => {
         const t = (ad ?? '').trim();
@@ -1075,7 +1104,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
               data={tersMesajlar}
               keyExtractor={(x) => x.id}
               renderItem={balon}
-              extraData={`${okunanId}|${canliId}`}
+              extraData={`${okunanId}|${canliId}|${bekleyenId}`}
               contentContainerStyle={{ padding: 12, gap: 8 }}
               // ters listede başlık en altta: sırada bekleyen mesajlar son mesajın altında soluk balon olarak
               ListHeaderComponent={sira.length ? (
@@ -1239,6 +1268,7 @@ export default function App() {
         <StatusBar style="light" />
         {adres === undefined ? null : adres ? <Sohbet adres={adres} cikis={cikis} /> : <Kurulum kaydet={kaydet} />}
       </SafeAreaView>
+      <AndroidKatman />
     </SafeAreaProvider>
   );
 }

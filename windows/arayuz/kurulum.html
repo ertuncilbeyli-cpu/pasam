@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <title>Paşam Kurulumu</title>
+  <link rel="stylesheet" href="stil.css">
+  <style>
+    html, body { user-select: text; }
+    body { background: #161618; padding: 22px; overflow-y: auto; }
+    #cubuk { display: flex; gap: 6px; margin-bottom: 16px; }
+    #cubuk span { flex: 1; height: 4px; border-radius: 2px; background: rgba(255,255,255,.15); }
+    #cubuk span.tamam { background: rgba(77, 209, 125, .75); }
+    #cubuk span.simdi { background: var(--renk); }
+    h1 { font-size: 22px; margin: 0 0 2px; }
+    .neden { color: var(--soluk); margin: 0 0 12px; }
+    .anlatim { font-size: 14px; line-height: 1.55; margin: 0 0 14px; }
+    .kutu { background: rgba(255,255,255,.05); border: 1px solid var(--cizgi); border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+    .kutu label { display: block; padding: 4px 0; cursor: pointer; }
+    .kutu input[type=text], .kutu input[type=password] { width: 100%; margin: 4px 0; padding: 7px 10px; border-radius: 8px;
+      border: 1px solid var(--cizgi); background: #0f0f11; color: var(--yazi); font: inherit; }
+    .kucuk { font-size: 12px; color: var(--soluk); }
+    #not { color: #ffa33b; min-height: 18px; margin: 6px 0 12px; white-space: pre-wrap; }
+    #dugmeler { display: flex; gap: 8px; align-items: center; }
+    #ana { background: var(--renk); color: #000; font-weight: 600; border: none; }
+    #durumEtiket { margin-left: auto; font-size: 12px; }
+    #karekod svg { width: 180px; height: 180px; background: #fff; padding: 8px; border-radius: 8px; }
+    .efor { display: flex; gap: 6px; } .efor label { flex: 1; text-align: center; border: 1px solid var(--cizgi); border-radius: 8px; }
+  </style>
+</head>
+<body>
+  <div id="cubuk"></div>
+  <h1 id="baslik"></h1>
+  <p class="neden" id="neden"></p>
+  <p class="anlatim" id="anlatim"></p>
+  <div id="ozel"></div>
+  <div id="not"></div>
+  <div id="dugmeler">
+    <button id="geri">Geri</button>
+    <button id="dinle">Tekrar dinle</button>
+    <button id="ayar" class="gizli">Windows Ayarları</button>
+    <span class="bosluk" style="flex:1"></span>
+    <button id="atla">Atla</button>
+    <button id="ana"></button>
+  </div>
+  <script type="module" src="kurulum.js"></script>
+</body>
+</html>

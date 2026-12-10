@@ -22,7 +22,7 @@
 #   {"tip":"ekran_odak","metin":true|false,"rol":"AXTextField"}    odaktaki öğe metin alanı mı
 #   {"tip":"ekran_durum","acik":true|false,"neden":".."}  {"tip":"ekran_hata","metin":".."}
 # u, v: ana ekranın sol üst köşesine göre 0…1 (yardımcı bunu Mac nokta koordinatına çevirir; Retina farkı orada).
-import asyncio, json, subprocess, time, traceback
+import asyncio, json, subprocess, sys, time, traceback
 from pathlib import Path
 
 KOK = Path(__file__).resolve().parent
@@ -221,6 +221,9 @@ async def isle(ws, m, arac=False):
     tip = m.get("tip")
     try:
         if tip == "ekran_ac":
+            if sys.platform != "darwin":   # Mac Ekranı yalnız Mac'te (ScreenCaptureKit yardımcısı)
+                await _yolla(ws, {"tip": "ekran_durum", "acik": False, "neden": "yalniz_mac"})
+                return
             if arac:   # CarPlay / araç bağlantısında kapalı
                 await _yolla(ws, {"tip": "ekran_durum", "acik": False, "neden": "arac"})
                 return

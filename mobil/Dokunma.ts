@@ -35,7 +35,11 @@ export class DokunmaSesi {
   // sıradaki tepkiyi boştaki oynatıcıya önceden yükle
   hazirla() {
     if (!DOKUNMA_SESLERI.length) return;
-    if (!this.oyuncular.length) this.oyuncular = [createAudioPlayer(null), createAudioPlayer(null)];
+    // keepAudioSessionActive: expo-audio varsayılan olarak çalma "bitti" (ya da pause) olayından ~100 ms sonra
+    // iOS ses oturumunu kapatıyor. AVPlayer "bitti"yi ses donanımdan çıkmadan verdiği için (hoparlörde onlarca ms,
+    // Bluetooth'ta 150-300 ms gecikme) tepkinin son hecesi kesiliyordu. Bu oynatıcılar oturumu kapatmaz
+    // (uygulama önde zaten oturumu açık tutuyor); dosyaların sonunda ayrıca 0,5 sn sessizlik payı var.
+    if (!this.oyuncular.length) this.oyuncular = [0, 1].map(() => createAudioPlayer(null, { keepAudioSessionActive: true }));
     const k = this.d.sira[this.d.i];
     if (k === this.hazirIndeks) return;
     const o = this.oyuncular[this.hazir];

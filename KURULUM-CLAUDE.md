@@ -1,6 +1,7 @@
 # Claude için kurulum talimatı
 
-Bu dosyayı okuyan Claude Code: kullanıcı senden **Paşam'ı bu Mac'e kurmanı** istiyor. Paşam, Mac'te
+Bu dosyayı okuyan Claude Code: kullanıcı senden **Paşam'ı bu bilgisayara kurmanı** istiyor (Mac; Windows için
+aşağıdaki "Windows'a kurmak" bölümü). Paşam, Mac'te
 çalışan Türkçe sesli bir asistan (Python servisi + Swift Mac uygulaması + isteğe bağlı iPhone uygulaması).
 Aşağıdaki adımları sırayla uygula. Kullanıcıyla **Türkçe**, kısa ve sakin konuş. Her adımın sonunda ne
 olduğunu bir cümleyle söyle.
@@ -47,7 +48,10 @@ olduğunu bir cümleyle söyle.
    - Mac uygulaması derlenmedi → `xcode-select -p` ve `swiftc --version`; `./kur.sh --adim uygulama`.
    - Servis açılmadı → `~/Library/Application Support/Pasam/servis/log.txt` dosyasının son satırlarına bak.
 
-6. **İzinler:** Betik sonunda Paşam açılır ve **kurulum penceresi** gelir. Kullanıcıya pencerenin her
+6. **Model ve izinler:** Betik sonunda Paşam açılır ve **kurulum penceresi** gelir. İlk adımda Paşam'ın
+   **kendi sohbet modelini ve eforunu** sorar: Sonnet (dengeli, önerilen), Opus (en akıllı, yavaş, çok harcar),
+   Haiku (hızlı, ucuz) ya da kendi API'n; efor düşük/orta/yüksek. Kullanıcıya farkı bir cümleyle anlat;
+   ajanların modeli sorulmaz, Paşam işe göre kendisi seçer. Sonra pencerenin her
    adımda ne istediğini sırayla anlat: Mikrofon → Ekran Kaydı (sonra "Paşam'ı yeniden başlat") →
    Erişilebilirlik → Otomasyon (Finder) → Kişiler → Bildirimler → Tam Disk Erişimi (isteğe bağlı) →
    Uyku izni (macOS şifre penceresi) → Tailscale. İsteğe bağlı olanlar atlanabilir. Pencere her adımı
@@ -65,6 +69,24 @@ olduğunu bir cümleyle söyle.
 
 8. **Son kontrol:** Kullanıcıdan Paşam'a tıklayıp "Merhaba Paşam" demesini iste. Cevap sesli gelirse
    kurulum tamam. Sonunda kullanıcıya kısa bir özet ver: neler kuruldu, hangi izinler açık, neler atlandı.
+
+## Windows'a kurmak (deneysel)
+
+Kullanıcı Windows'taysa `kur.sh` yerine `kur.ps1` kullanılır; ayrıntı `belgeler/windows.md`.
+
+1. PowerShell'de repo klasöründe: `powershell -ExecutionPolicy Bypass -File .\kur.ps1 -KuruCalistir`, sonra
+   aynı komutu `-KuruCalistir` olmadan. Betik winget ile Python 3.12, Git, ffmpeg kurar; Claude Code'u resmi
+   betikle kurar; modelleri indirir; `%LOCALAPPDATA%\Pasam` altına kurar ve başlangıca ekler.
+2. Sonunda ekranın tepesinde panel ve kurulum penceresi açılır: model/efor, mikrofon denemesi, bildirim,
+   Tailscale + telefon karekodu.
+3. Windows'ta OLMAYANLAR: planlı uyku/uyanma, telefondan Mac Ekranı, WhatsApp taslağında rehberden numara.
+   Windows desteği gerçek bir makinede test edilmedi: hata çıkarsa `%LOCALAPPDATA%\Pasam\servis\log.txt`'e bak.
+
+## Android uygulaması (deneysel)
+
+`belgeler/android.md`: `python3 araclar/android_yapilandir.py`, sonra `npx expo prebuild --platform android`
+ve `./gradlew assembleRelease` (ya da EAS Build). Bildirim için kullanıcının kendi Firebase projesi gerekir;
+`google-services.json` ve hizmet hesabı anahtarı repoya girmez.
 
 ## Kaldırma
 
