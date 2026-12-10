@@ -58,6 +58,10 @@ def kaydet(m):
             if m["token"] not in _v["baslat"]:
                 _v["baslat"] = {m["token"]: {}}   # tek telefon: yenisi eskisinin yerine
                 _kaydet(); _log("başlatma token'ı alındı")
+                if _v.get("kalici") and _s.get("ilk_bitti"):
+                    # yeni token = uygulama güncellendi/yeniden kuruldu: eski etkinlik ölü, sıfırdan başlat
+                    _s["calisiyor"] = False; _s["son_start"] = 0.0
+                    _log("yeni başlatma token'ı: canlı etkinlik yeniden başlatılacak")
         elif tur == "etkinlik" and m.get("token") and m.get("id"):
             yeni = m["token"] not in _v["etkinlik"]
             _v["etkinlik"] = {t: b for t, b in _v["etkinlik"].items() if b.get("id") != m["id"]}
