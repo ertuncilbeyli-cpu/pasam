@@ -5,7 +5,7 @@ import { ActionSheetIOS, alertPrompt } from './AndroidKatman';   // Android kar�
 import { Ikon, IKON_TURUNCU } from './Ikon';
 import { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, FlatList, Image, Keyboard, Pressable, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, Alert, FlatList, Image, Keyboard, Linking, Pressable, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
@@ -29,6 +29,42 @@ function saat(sn: number) {
   const d = new Date(sn * 1000), b = new Date();
   const hm = d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
   return d.toDateString() === b.toDateString() ? hm : `${d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' })} ${hm}`;
+}
+
+// not metnindeki http(s):// ve www. bağlantıları: renkli + altı çizili, dokununca tarayıcıda açılır.
+// Bağlantıya uzun basınca notun menüsü açılır (uzun = onLongPress verilince Text dokunmayı yutmaz).
+const LINK = /(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+)/gi;
+function linkParcala(metin: string): { yazi: string; url?: string }[] {
+  const parca: { yazi: string; url?: string }[] = [];
+  let son = 0;
+  for (const m of metin.matchAll(LINK)) {
+    let ham = m[0];
+    // sondaki noktalama bağlantıya dahil değil; kapanış parantezi ancak açılışı varsa dahil
+    while (/[.,;:!?'"»)\]}]$/.test(ham)) {
+      if (ham.endsWith(')') && (ham.match(/\(/g)?.length ?? 0) >= (ham.match(/\)/g)?.length ?? 0)) break;
+      ham = ham.slice(0, -1);
+    }
+    const bas = m.index ?? 0;
+    if (ham.length <= 4 || (ham.toLowerCase().startsWith('www.') && !ham.slice(4).includes('.'))) continue;
+    if (bas > son) parca.push({ yazi: metin.slice(son, bas) });
+    parca.push({ yazi: ham, url: /^https?:\/\//i.test(ham) ? ham : `https://${ham}` });
+    son = bas + ham.length;
+  }
+  if (son < metin.length) parca.push({ yazi: metin.slice(son) });
+  return parca;
+}
+function LinkliMetin({ metin, uzun }: { metin: string; uzun?: () => void }) {
+  const parcalar = linkParcala(metin);
+  if (!parcalar.some((p) => p.url)) return <>{metin}</>;
+  return (
+    <>
+      {parcalar.map((p, i) => p.url ? (
+        <Text key={i} style={st.link} accessibilityRole="link"
+          onPress={() => { Haptics.selectionAsync().catch(() => {}); Linking.openURL(p.url!).catch((e) => Alert.alert('Açılamadı', String(e?.message ?? e))); }}
+          onLongPress={uzun}>{p.yazi}</Text>
+      ) : <Text key={i}>{p.yazi}</Text>)}
+    </>
+  );
 }
 
 function DurumEtiketi({ durum, dokun }: { durum: NotDurum; dokun?: () => void }) {
@@ -302,7 +338,7 @@ export function NotDefteri({ adres, basliklar, gonder, medyaAc, susturt, sesAyar
                   <MedyaBalon oge={n.medya} ws={adres} ac={medyaAc} uzun={() => menu(n)} />
                   {!!n.metin && (
                     <Pressable onPress={() => durumYap(n, sonraki(n.durum))} onLongPress={() => menu(n)} delayLongPress={350}>
-                      <Text style={[st.metin, { paddingHorizontal: 10, paddingTop: 6 }, bitti && st.bittiMetin]}>{n.metin}</Text>
+                      <Text style={[st.metin, { paddingHorizontal: 10, paddingTop: 6 }, bitti && st.bittiMetin]}><LinkliMetin metin={n.metin} uzun={() => menu(n)} /></Text>
                     </Pressable>
                   )}
                   <View style={st.altSatir}>
@@ -314,7 +350,7 @@ export function NotDefteri({ adres, basliklar, gonder, medyaAc, susturt, sesAyar
                 <Pressable onPress={() => durumYap(n, sonraki(n.durum))} onLongPress={() => menu(n)} delayLongPress={350}
                   style={({ pressed }) => [st.balon, { borderLeftColor: RENK[n.durum] }, pressed && { opacity: 0.75 }]}
                   accessibilityHint="Dokun: durumu değiştir. Uzun bas: menü.">
-                  <Text style={[st.metin, bitti && st.bittiMetin]}>{n.metin}</Text>
+                  <Text style={[st.metin, bitti && st.bittiMetin]}><LinkliMetin metin={n.metin} uzun={() => menu(n)} /></Text>
                   <View style={st.altSatir}>
                     <DurumEtiketi durum={n.durum} />
                     <Text style={st.saat}>{saat(n.zaman)}{n.kaynak === 'pasam' ? ' · Paşam' : ''}</Text>
@@ -380,6 +416,7 @@ const st = StyleSheet.create({
   yukleniyor: { flexDirection: 'row', alignItems: 'center', gap: 10, borderLeftColor: '#555' },
   metin: { color: '#fff', fontSize: 16, lineHeight: 22 },
   bittiMetin: { color: 'rgba(255,255,255,0.55)', textDecorationLine: 'line-through' },
+  link: { color: '#7dd3fc', textDecorationLine: 'underline' },
   altSatir: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 6, paddingHorizontal: 2, paddingBottom: 2 },
   etiket: { flexDirection: 'row', alignItems: 'center', gap: 5, borderWidth: 1, borderRadius: 10, paddingHorizontal: 7, paddingVertical: 2, marginLeft: 4 },
   etiketNokta: { width: 7, height: 7, borderRadius: 4 },
