@@ -985,12 +985,50 @@ def kota_guncelle(bilgi):
     gonder(tip="kota", **kota)
 
 
+# Anlık faz (istemcilerin durum satırı): durumdan ayrıntılı; araç kullanımı ve cevap yazımı da ayrı faz.
+# {"tip":"faz","faz":"bekliyor|dinliyor|yaziya_ceviriyor|dusunuyor|arac|yaziyor|konusuyor","metin":"<etiket>"}
+FAZ_YAZI = {"bekliyor": "Hazır", "dinliyor": "Dinliyor", "yaziya_ceviriyor": "Sesi yazıya çeviriyor",
+            "dusunuyor": "Düşünüyor", "yaziyor": "Cevap yazıyor", "konusuyor": "Konuşuyor"}
+faz_durumu = {"faz": "bekliyor", "metin": "Hazır"}
+
+
+def faz_ayarla(faz, metin=None):
+    metin = metin or FAZ_YAZI.get(faz, faz)
+    if faz_durumu["faz"] == faz and faz_durumu["metin"] == metin:
+        return
+    faz_durumu.update(faz=faz, metin=metin)
+    gonder(tip="faz", faz=faz, metin=metin)
+
+
+def arac_faz_yazi(ad, girdi):
+    """Araç çağrısından durum satırı etiketi (yalnız gerçekten ayırt edilebilenler)."""
+    girdi = girdi if isinstance(girdi, dict) else {}
+    if ad == "Bash":
+        k = str(girdi.get("command", ""))
+        if "ajan.py" in k: return "Ajanlara bakıyor" if "--son" in k else "Ajan başlatıyor"
+        if "ekran.sh" in k or "screencapture" in k: return "Ekrana bakıyor"
+        if "/fare" in k or "cliclick" in k: return "Ekranı kullanıyor"
+        if "medya.py" in k: return "Dosya gönderiyor"
+        if "whatsapp" in k.lower(): return "WhatsApp'a bakıyor"
+        return "Komut çalıştırıyor"
+    sabit = {"Read": "Dosya okuyor", "Write": "Dosya yazıyor", "Edit": "Dosya düzenliyor", "Glob": "Dosyalarda arıyor",
+             "Grep": "Dosyalarda arıyor", "WebSearch": "İnternette arıyor", "WebFetch": "Sayfa okuyor",
+             "ToolSearch": "Araç hazırlıyor"}
+    if ad in sabit: return sabit[ad]
+    a = ad.lower()
+    if "gmail" in a: return "Maillere bakıyor"
+    if "drive" in a: return "Drive'a bakıyor"
+    if "calendar" in a or "takvim" in a: return "Takvime bakıyor"
+    return "Araç kullanıyor"
+
+
 def durum_ayarla(ad):
     if durum["ad"] == ad:
         return
     durum["ad"] = ad
     canli.durum_degisti(ad)
     gonder(tip="durum", durum=ad)
+    faz_ayarla(ad)
 
 
 # Paşam gerçekten iş yapıyor mu (cevap üretiliyor / araç çalışıyor). Ses beklemesi sayılmaz: telefonun
@@ -1485,6 +1523,9 @@ class Beyin:
     def _durum(self, ad):
         if self.arka is None: durum_ayarla(ad)
 
+    def _faz(self, faz, metin=None):
+        if self.arka is None: faz_ayarla(faz, metin)
+
     def _secenek(self, liste):
         if self.arka is None: secenek_ayarla(liste)
 
@@ -1651,6 +1692,7 @@ class Beyin:
                     if not gecerli():
                         continue
                     tam += parca
+                    if durum["ad"] != "konusuyor": self._faz("yaziyor")
                     # senkron: ses telefona gidiyorsa telefon yazıyı cümlenin sesi çalınca açar
                     self._gonder(tip="cevap", metin=secenek_temizle(tam),
                            # senkron=False: yazı sesi beklemeden hemen görünsün (eski uygulama senkron=True'da yazıyı
@@ -1682,6 +1724,7 @@ class Beyin:
                         sesli = len(secenek_temizle(tam))
                         if self.k.bos_mu():
                             self._durum("dusunuyor")
+                        if gecerli(): self._faz("arac", arac_faz_yazi(ad, b.get("input", {})))
             elif t == "result":
                 self.oturum = o.get("session_id") or self.oturum
                 if o.get("is_error"):
@@ -2174,6 +2217,7 @@ async def baglanti(ws, telefon=False):
                                  ensure_ascii=False))
         await ws.send(json.dumps({"tip": "gecmis", "mesajlar": gorunur_gecmis(gecmis.mesajlar)}, ensure_ascii=False))
         await ws.send(json.dumps({"tip": "durum", "durum": durum["ad"]}))
+        await ws.send(json.dumps({"tip": "faz", **faz_durumu}, ensure_ascii=False))
         await ws.send(json.dumps({"tip": "islem", "acik": islem_durumu["acik"]}))
         if kota: await ws.send(json.dumps({"tip": "kota", **kota}))
         await ws.send(json.dumps({"tip": "sessiz", "acik": SESSIZ[kaynak]}))

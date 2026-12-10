@@ -330,30 +330,30 @@ function simdiYazi(olaylar: AjanOlay[]) {
   return o.metin;
 }
 
-// WhatsApp tarzı "yazıyor" balonu: üç nokta sırayla zıplar
-function YaziyorBalonu() {
-  const n = useRef([0, 1, 2].map(() => new Animated.Value(0))).current;
+// Sohbetin altındaki ince durum satırı: servisin 'faz' yayınını (Dinliyor, Düşünüyor, Dosya okuyor…) gösterir
+function DurumSatiri({ faz, metin }: { faz: string; metin: string }) {
+  const p = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    const a = Animated.loop(Animated.stagger(160, n.map((v) => Animated.sequence([
-      Animated.timing(v, { toValue: 1, duration: 280, useNativeDriver: true }),
-      Animated.timing(v, { toValue: 0, duration: 280, useNativeDriver: true }),
-      Animated.delay(480),
-    ]))));
+    const a = Animated.loop(Animated.sequence([
+      Animated.timing(p, { toValue: 1, duration: 600, useNativeDriver: true }),
+      Animated.timing(p, { toValue: 0, duration: 600, useNativeDriver: true }),
+    ]));
     a.start();
     return () => a.stop();
-  }, [n]);
+  }, [p]);
+  const renk = FAZ_RENGI[faz] ?? '#ffc726';
   return (
-    <View style={{ alignItems: 'flex-start' }} accessibilityLabel="Paşam yazıyor">
-      <View style={[s.oBalon, { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 14, paddingVertical: 14, borderRadius: 16 }]}>
-        {n.map((v, i) => (
-          <Animated.View key={i} style={{ width: 7, height: 7, borderRadius: 3.5, backgroundColor: '#bbb',
-            opacity: v.interpolate({ inputRange: [0, 1], outputRange: [0.45, 1] }),
-            transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [0, -4] }) }] }} />
-        ))}
-      </View>
+    <View style={s.fazSatir} accessibilityLabel={`Paşam: ${metin}`}>
+      <Animated.View style={[s.fazNokta, { backgroundColor: renk, shadowColor: renk,
+        opacity: p.interpolate({ inputRange: [0, 1], outputRange: [0.35, 1] }),
+        transform: [{ scale: p.interpolate({ inputRange: [0, 1], outputRange: [0.8, 1.15] }) }] }]} />
+      <Text style={s.fazYazi} numberOfLines={1}>{metin}</Text>
     </View>
   );
 }
+const FAZ_RENGI: Record<string, string> = {
+  dinliyor: '#40d9ff', yaziya_ceviriyor: '#ffc726', dusunuyor: '#ffc726', arac: '#a78bfa', yaziyor: '#4ade80', konusuyor: '#ff4d1f',
+};
 
 function AjanSeridi({ adlar, ac }: { adlar: string[]; ac: () => void }) {
   const p = useRef(new Animated.Value(0)).current;
@@ -435,7 +435,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
   const [sesCaliyor, setSesCaliyor] = useState(false);
   // servis: Paşam gerçekten iş yapıyor mu (ses beklemesi hariç); alttaki durdur düğmesi yalnız bunda görünür
   const [islem, setIslem] = useState(false);
-  const [yaziyor, setYaziyor] = useState(false);   // 'yazıyor' balonu: tur başladı, ilk cevap metni henüz gelmedi
+  const [faz, setFaz] = useState({ faz: 'bekliyor', metin: 'Hazır' });   // servisin anlık fazı (durum satırı)
   // sesi şu an Mac'te üretilen / telefonda çalan cümle (servis 'ses_uretim' + çalan parçanın metinleri):
   // mesaj düğmesi yalnız gerçekten o mesajın sesi üretiliyor/çalıyorsa durdur olur
   const [uretilenMetin, setUretilenMetin] = useState<string | null>(null);
@@ -594,11 +594,8 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
   const isle = useCallback((o: any) => {
     const c = cevap.current;
     switch (o.tip) {
-      case 'durum':
-        setDurum(o.durum);
-        if (o.durum === 'dusunuyor' && !c.son) setYaziyor(true);
-        else if (o.durum === 'bekliyor' || o.durum === 'kopuk') setYaziyor(false);
-        break;
+      case 'durum': setDurum(o.durum); break;
+      case 'faz': setFaz({ faz: String(o.faz ?? 'bekliyor'), metin: String(o.metin ?? '') }); break;
       case 'kota': setKota({ haftalik: o.haftalik, sifirlanma: o.sifirlanma }); break;
       case 'sessiz': setSessiz(!!o.acik); break;
       case 'kullanici':
@@ -615,7 +612,6 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
             : [...m, { id: gid ?? yeniId(), tur: 'ben', metin: o.metin ?? '', zaman: Date.now() }]));
           if (gid) setGiden((l) => (l.some((x) => x.gid === gid) ? l.filter((x) => x.gid !== gid) : l));
         }
-        setYaziyor(true);
         cevap.current = yeniTutucu(); break;
       case 'alindi': {
         // servis mesajı aldı (ack)
@@ -627,7 +623,6 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
             ? { ...y, durum: 'hata', neden: o.sonuc === 'dolu' ? 'sıra dolu' : 'Paşam şu an alamadı' } : y)));
         } else if (o.sonuc === 'basladi') {
           // tur hemen başladı: balon sohbete geçer ('kullanici' gelince yinelenmez)
-          setYaziyor(true);
           setMesajlar((m) => (m.some((y) => y.id === gid) ? m : [...m, { id: gid, tur: 'ben', metin: x.metin, zaman: x.olusma }]));
           setGiden((l) => l.filter((y) => y.gid !== gid));
         } else if (x.tip === 'ses_kaydi') {
@@ -640,7 +635,6 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
       }
       case 'cevap': {
         const tam: string = o.metin ?? '';
-        if (tam.trim()) setYaziyor(false);
         c.son = tam;
         // metin sesle senkron beklemez: gelir gelmez gösterilir (Daktilo harf harf yazar)
         c.goster = tam.length;
@@ -653,7 +647,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         c.id = null; c.ofset = c.goster = c.son.length; break;
       case 'bitti':
         // tur tamam: "ses üretiliyor" göstergesi (turuncu durdur + halka) takılı kalmasın
-        setUretilenMetin(null); setYaziyor(false);
+        setUretilenMetin(null);
         if (c.goster < c.son.length) bekleyenler.current.push(c);
         cevap.current = yeniTutucu(); break;
       case 'seviye': seviye.current = Number(o.deger) || 0; break;
@@ -678,7 +672,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         c.id = null; c.ofset = c.goster = c.son.length; break;
       case 'ortam_yorum': setMesajlar((m) => [...m, { id: yeniId(), tur: 'o', metin: o.metin ?? '', zaman: Date.now() }]); break;
       case 'ozet': setMesajlar((m) => [...m, { id: yeniId(), tur: 'o', metin: `${o.baslik}: ${o.metin}`, zaman: Date.now() }]); break;
-      case 'hata': setYaziyor(false); setMesajlar((m) => [...m, { id: yeniId(), tur: 'hata', metin: o.metin ?? '' }]); break;
+      case 'hata': setMesajlar((m) => [...m, { id: yeniId(), tur: 'hata', metin: o.metin ?? '' }]); break;
       case 'gecmis':
         setMesajlar((o.mesajlar ?? []).map((x: any) => ({ id: yeniId(), tur: x.tur, metin: x.metin, medya: x.medya, baglanti: x.baglanti,
           zaman: x.zaman ? x.zaman * 1000 : undefined })));
@@ -750,7 +744,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
       w.onclose = (e) => {
         if (kapandi) return;
         gidenSifirla();
-        setDurum('kopuk'); setYaziyor(false); setOkunanId(null); setIslem(false); setUretilenMetin(null);
+        setDurum('kopuk'); setFaz({ faz: 'bekliyor', metin: 'Hazır' }); setOkunanId(null); setIslem(false); setUretilenMetin(null);
         if (e.code === 4401) { Alert.alert('Jeton hatalı', 'Bağlantı kodunu yeniden gir.'); cikis(); return; }
         zamanlayici = setTimeout(baglan, 3000);
       };
@@ -1406,7 +1400,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         <MedyaArsivi liste={medyalar} ws={adres} ac={setAcikMedya} sil={(id) => gonder({ tip: 'medya_sil', id })} />
       ) : (
         <View style={{ flex: 1 }} onLayout={(e) => setAlanBoy(e.nativeEvent.layout.height)}>
-          {mesajlar.length === 0 && !sira.length && !giden.length && !yaziyor ? (
+          {mesajlar.length === 0 && !sira.length && !giden.length ? (
             <Text style={[s.bos, { marginTop: klavye ? 40 : 170 }]}>Ne var patron? Yaz ya da mikrofona bas.</Text>
           ) : (
             // ters liste: sohbet açılınca doğrudan en son mesaj görünür (yukarıdan aşağı kaydırma yok)
@@ -1419,9 +1413,8 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
               extraData={`${okunanId}|${canliId}|${bekleyenId}`}
               contentContainerStyle={{ padding: 12, gap: 8 }}
               // ters listede başlık en altta: sırada bekleyen mesajlar son mesajın altında soluk balon olarak
-              ListHeaderComponent={sira.length || giden.length || yaziyor ? (
+              ListHeaderComponent={sira.length || giden.length ? (
                 <View style={{ gap: 8, marginTop: 8 }}>
-                  {yaziyor && <YaziyorBalonu />}
                   {sira.map((x) => (
                     <View key={x.id}>
                       <View style={[s.siraSatir, { paddingLeft: 48 }]}>
@@ -1497,6 +1490,9 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         </View>
       )}
 
+      {goster !== 'ajanlar' && goster !== 'ajan' && goster !== 'notlar' && (kayitta || (faz.faz !== 'bekliyor' && !!faz.metin && durum !== 'kopuk')) && (
+        <DurumSatiri faz={kayitta ? 'dinliyor' : faz.faz} metin={kayitta ? 'Dinliyor' : faz.metin} />
+      )}
       {ajanlar.length > 0 && goster !== 'ajanlar' && goster !== 'ajan' && goster !== 'notlar' && <AjanSeridi adlar={ajanlar} ac={ajanlariAc} />}
       {goster !== 'notlar' && (<>
 
@@ -1649,6 +1645,9 @@ const s = StyleSheet.create({
   bilgi: { color: 'rgba(255,255,255,0.45)', fontSize: 13 },
   hata: { color: '#ff7366', fontSize: 14 },
   bos: { color: '#666', fontSize: 15, textAlign: 'center', marginTop: 40 },
+  fazSatir: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 5 },
+  fazNokta: { width: 7, height: 7, borderRadius: 3.5, shadowOpacity: 0.8, shadowRadius: 4, shadowOffset: { width: 0, height: 0 } },
+  fazYazi: { color: 'rgba(255,255,255,0.6)', fontSize: 12.5, flexShrink: 1 },
   ajan: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 7, backgroundColor: 'rgba(34,197,94,0.08)' },
   ajanIsik: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#33ff66', shadowColor: '#22c55e', shadowOpacity: 0.9, shadowRadius: 5 },
   ajanSayi: { color: '#e5e5e5', fontSize: 13, fontWeight: '600' },

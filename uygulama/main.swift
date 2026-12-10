@@ -85,6 +85,8 @@ func durumRengi(_ d: String) -> NSColor {
     @Published var ozetleniyor = Set<String>()   // özeti beklenen oturum başlıkları  // okunmamış Claude oturumları (çubukta gösterilir)
     @Published var disarida = false   // robot bedeniyle ekranda geziyor
     @Published var ajanlar: [String] = []          // arka planda çalışan ajanların adları
+    @Published var faz = "bekliyor"                // servisin anlık fazı (sohbetin altındaki durum satırı)
+    @Published var fazYazi = "Hazır"
     @Published var secenekler: [String] = []       // Paşam'ın sorusuna tıklanabilir cevaplar
     @Published var sira: [SiraOge] = []            // meşgulken gönderilip serviste sırada bekleyen mesajlar
     @Published var ajanListesi: [AjanOzet] = []    // tüm ajanlar (çalışan + biten), arşivdekiler hariç
@@ -136,6 +138,7 @@ func durumRengi(_ d: String) -> NSColor {
                     self.dinle(t)
                 case .failure:
                     self.durum = "baglaniyor"
+                    self.faz = "bekliyor"; self.fazYazi = "Hazır"
                     self.baglantiKoptu()
                     try? await Task.sleep(nanoseconds: 1_000_000_000)
                     self.baglan()
@@ -157,6 +160,9 @@ func durumRengi(_ d: String) -> NSColor {
             kotaSifirlanma = o["sifirlanma"] as? Double ?? (o["sifirlanma"] as? Int).map(Double.init)
         case "islem":
             islem = o["acik"] as? Bool ?? false
+        case "faz":
+            faz = o["faz"] as? String ?? "bekliyor"
+            fazYazi = o["metin"] as? String ?? ""
         case "sessiz":
             sessiz = o["acik"] as? Bool ?? false
         case "okuma_bitti":
@@ -824,6 +830,9 @@ struct SohbetGorunum: View {
                 .onAppear { if let id = m.mesajlar.last?.id { p.scrollTo(id, anchor: .bottom) } }
             }
             }
+            if m.faz != "bekliyor" && !m.fazYazi.isEmpty && !m.ajanlarAcik {
+                FazSatiri(faz: m.faz, metin: m.fazYazi)
+            }
             if !m.ajanlar.isEmpty && !m.ajanlarAcik {
                 AjanSeridi(adlar: m.ajanlar)
                     .contentShape(Rectangle())
@@ -871,6 +880,35 @@ struct SohbetGorunum: View {
 }
 
 /// Mesaj kutusunun üstündeki şerit: kaç ajan çalışıyor, yanında yanıp sönen yeşil ışık
+/// Sohbetin altındaki ince durum satırı: servisin "faz" yayını (Dinliyor, Düşünüyor, Dosya okuyor, Konuşuyor…)
+struct FazSatiri: View {
+    let faz: String
+    let metin: String
+    var renk: Color {
+        switch faz {
+        case "dinliyor": return Color(red: 0.25, green: 0.85, blue: 1)
+        case "arac": return Color(red: 0.65, green: 0.55, blue: 0.98)
+        case "yaziyor": return Color(red: 0.29, green: 0.87, blue: 0.5)
+        case "konusuyor": return Color(red: 1, green: 0.3, blue: 0.12)
+        default: return Color(red: 1, green: 0.78, blue: 0.15)
+        }
+    }
+    var body: some View {
+        HStack(spacing: 7) {
+            TimelineView(.animation) { z in
+                let p = 0.5 + 0.5 * sin(z.date.timeIntervalSinceReferenceDate * 5)
+                Circle().fill(renk).frame(width: 6, height: 6)
+                    .scaleEffect(0.8 + 0.35 * p).opacity(0.35 + 0.65 * p)
+                    .shadow(color: renk.opacity(0.8 * p), radius: 3 * p)
+            }.frame(width: 9, height: 9)
+            Text(metin).font(.system(size: 11)).foregroundColor(.white.opacity(0.6)).lineLimit(1).truncationMode(.tail)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 4)
+        .animation(.easeOut(duration: 0.15), value: metin)
+    }
+}
+
 struct AjanSeridi: View {
     let adlar: [String]
     var body: some View {
