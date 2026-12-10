@@ -110,9 +110,8 @@ func durumRengi(_ d: String) -> NSColor {
         if !bilgi.isEmpty { return bilgi }
         switch durum {
         case "baglaniyor": return "Uyanıyor…"
-        case "dinliyor": return "Dinliyorum, söyle…"
-        case "yaziya_ceviriyor": return "Ne dedin, bakıyorum…"
-        case "dusunuyor": return "Düşünüyorum…"
+        case "dinliyor": return "Dinliyorum"
+        case "yaziya_ceviriyor", "dusunuyor": return "Düşünüyorum"
         case "konusuyor": return "Konuşuyor"
         default: return "Tıkla, konuş"
         }

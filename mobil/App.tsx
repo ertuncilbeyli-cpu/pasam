@@ -1085,6 +1085,9 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         </Pressable>
         <View style={[s.nokta, { backgroundColor: DURUM_RENGI[durum] ?? '#888' }]} />
         <Text style={s.ad}>Paşam</Text>
+        {(kayitta || durum === 'dinliyor' || durum === 'yaziya_ceviriyor' || durum === 'dusunuyor') && (
+          <Text style={s.durumSabit} numberOfLines={1}>{kayitta || durum === 'dinliyor' ? 'Dinliyorum' : 'Düşünüyorum'}</Text>
+        )}
         {kota && (
           <Pressable hitSlop={8} onPress={() => Alert.alert(`Haftalık kullanım %${kota.haftalik}`,
             kota.sifirlanma ? `Sıfırlanma: ${new Date(kota.sifirlanma * 1000).toLocaleString('tr-TR',
@@ -1391,6 +1394,7 @@ const s = StyleSheet.create({
   nokta: { width: 9, height: 9, borderRadius: 5 },
   ad: { color: '#fff', fontSize: 17, fontWeight: '700' },
   durum: { color: '#999', fontSize: 13 },
+  durumSabit: { color: '#ffc726', fontSize: 13, marginLeft: 8, flexShrink: 1 },
   ustDugme: { color: '#aaa', fontSize: 15, marginLeft: 4 },
   ustSecili: { color: '#fff', fontWeight: '600' },
   kafaAlan: { position: 'absolute', top: 4, left: 0, right: 0, alignItems: 'center' },
