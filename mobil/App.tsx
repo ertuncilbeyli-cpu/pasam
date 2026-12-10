@@ -260,7 +260,15 @@ class SesKuyrugu {
 // gelenler kayıtta yok, tam görünür (eski mesajlar yeniden yazılmaz). Kayıt modül düzeyinde: liste
 // satırı yeniden kurulsa da kaldığı yerden sürer. Metin sesle senkron değil, gelir gelmez yazılır.
 const daktiloKonum = new Map<string, number>();
-function Daktilo({ id, metin: m, style }: { id: string; metin?: string; style: any }) {
+// basılı tutunca menü: düz metin kopyalar (sistem seçimi yazı rengini de taşıyor, Mail'de beyaz görünüyordu)
+function metinMenusu(metin: string) {
+  const kopyala = () => { Clipboard.setStringAsync(metin).then(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)).catch(() => {}); };
+  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+  if (Platform.OS === 'ios') ActionSheetIOS.showActionSheetWithOptions({ options: ['Kopyala', 'Vazgeç'], cancelButtonIndex: 1 }, i => { if (i === 0) kopyala(); });
+  else Alert.alert('', undefined, [{ text: 'Kopyala', onPress: kopyala }, { text: 'Vazgeç', style: 'cancel' }]);
+}
+
+function Daktilo({ id, metin: m, style, menu }: { id: string; metin?: string; style: any; menu?: boolean }) {
   const metin = m ?? '';
   const canli = daktiloKonum.has(id);
   const [n, setN] = useState(() => (canli ? daktiloKonum.get(id)! : metin.length));
@@ -288,6 +296,7 @@ function Daktilo({ id, metin: m, style }: { id: string; metin?: string; style: a
     }, 33);
     return () => clearInterval(z);
   }, [id, eksik]);
+  if (menu) return <Text style={style} onLongPress={() => metinMenusu(metin)}>{canli ? metin.slice(0, n) : metin}</Text>;
   return <Text selectable style={style}>{canli ? metin.slice(0, n) : metin}</Text>;
 }
 
@@ -1071,7 +1080,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
     if (item.tur === 'ben')
       return (
         <View style={s.benSatir}>
-          <Text selectable style={[s.balon, s.benBalon]}>{item.metin}</Text>
+          <Text style={[s.balon, s.benBalon]} onLongPress={() => metinMenusu(item.metin)}>{item.metin}</Text>
           {!!saat && <Text style={[s.saat, { textAlign: 'right' }]}>{saat}</Text>}
         </View>
       );
@@ -1079,7 +1088,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
       return (
         <View style={s.oSatir}>
           <View style={{ flexShrink: 1 }}>
-            <Daktilo id={item.id} metin={item.metin} style={[s.balon, s.oBalon]} />
+            <Daktilo id={item.id} metin={item.metin} style={[s.balon, s.oBalon]} menu />
             {!!saat && <Text style={s.saat}>{saat}</Text>}
           </View>
           <View>
@@ -1089,11 +1098,6 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
               ? <Ikon ad="durdur" boyut={bekleyenId === item.id ? 12 : 22} renk={IKON_TURUNCU} />
               : <Ikon ad="hoparlor" boyut={22} renk="#fff" />}
             {bekleyenId === item.id && <ActivityIndicator size="small" color={IKON_TURUNCU} style={StyleSheet.absoluteFill} />}
-          </Pressable>
-          {/* düz metin kopyala: seçip kopyalamak yazı rengini de taşıyor, Mail'de beyaz görünüyordu */}
-          <Pressable onPress={() => { Clipboard.setStringAsync(item.metin).then(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)).catch(() => {}); }}
-            hitSlop={6} style={[s.okuDugme, { marginTop: 6, width: 36, height: 36, borderRadius: 18, alignSelf: 'flex-end' }]} accessibilityLabel="Metni kopyala">
-            <Ikon ad="kopya" boyut={17} renk="#fff" />
           </Pressable>
           </View>
         </View>
