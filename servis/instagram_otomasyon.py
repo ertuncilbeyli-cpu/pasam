@@ -645,9 +645,14 @@ class Tur:
             try:
                 p = self.api.profil(igsid)
             except ApiHatasi as e:
-                gunluk("HATA profil", kim, e); self.ozet["hata"] += 1
-                self.d["mesajlar"][mid] = {"durum": "tekrar_dene", "deneme": deneme}
-                return False
+                if "#230" in str(e) or "consent" in str(e).lower():
+                    # Meta profili göstermiyor (kullanıcı onayı yok): takip kontrolü yapılamaz, linki yine de ver.
+                    gunluk("PROFIL okunamadı (onay yok), takip kontrolü atlandı:", kim)
+                    p = {"is_user_follow_business": True}
+                else:
+                    gunluk("HATA profil", kim, e); self.ozet["hata"] += 1
+                    self.d["mesajlar"][mid] = {"durum": "tekrar_dene", "deneme": deneme}
+                    return False
             takipte = bool(p.get("is_user_follow_business"))
             gunluk(f"TAKIP kontrolü {kim}: {'takip ediyor' if takipte else 'takip etmiyor'}")
             if kisi is None:
