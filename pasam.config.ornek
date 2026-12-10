@@ -1,0 +1,62 @@
+# Paşam yapılandırması
+# Bu dosyayı "pasam.config" adıyla kopyala ve kendi bilgilerinle doldur:
+#     cp pasam.config.ornek pasam.config
+# pasam.config git'e GİRMEZ (.gitignore). Kişisel kimliklerin yalnız burada durur.
+# Biçim: ANAHTAR="değer" (kabuk betiği gibi). Boş bırakılan özellik kapalı kalır.
+
+# ---------------------------------------------------------------- Mac
+# Claude'a nasıl bağlanılsın?
+#   abonelik     : kendi Claude (Pro/Max) girişin ve kotan; kurulumda "claude" ile giriş yaparsın (önerilen)
+#   api_anahtari : kendi Anthropic API anahtarın; kurulum sorar, Mac'te gizli dosyaya yazar (repoya girmez)
+CLAUDE_GIRIS="abonelik"
+
+# Paşam'ın beyni olan model ve düşünme eforu (low | medium | high)
+PASAM_MODEL="sonnet"
+PASAM_EFOR="low"
+# Ayrı ajanların varsayılan modeli
+AJAN_MODEL="claude-opus-5-5"
+
+# Paşam'ın kod ve verilerinin kurulacağı yer (değiştirmen gerekmez)
+PASAM_EV="$HOME/Library/Application Support/Pasam"
+
+# Projelerin hangi klasörde? Proje haritası buradan otomatik çıkarılır.
+PROJELER_KLASORU="$HOME/Projects"
+
+# Paşam bilgisayarda komut çalıştırıp dosya yazabilsin mi? (evet | hayir)
+# "hayir" derseniz yalnız okur. Tehlikeli komutlar (sudo, toplu silme vb.) her durumda kapalıdır.
+ISLEM_YETKISI="evet"
+
+# Oturum açınca Paşam kendiliğinden başlasın mı? (evet | hayir)
+BASLANGICTA_AC="evet"
+
+# Mac uygulamasını imzalamak için Developer ID sertifikası adı (Anahtar Zinciri'ndeki tam ad).
+# Boşsa geçici (ad-hoc) imza kullanılır: çalışır, ama her yeniden derlemede macOS
+# Ekran Kaydı / Erişilebilirlik izinlerini yeniden sorabilir.
+MAC_IMZA_KIMLIGI=""
+
+# Telefondan gönderilen dosyalar nereye kaydedilsin? Boşsa Paşam'ın klasöründe "medya/telefondan".
+TELEFONDAN_GELEN_KLASOR=""
+
+# ---------------------------------------------------------------- Ses
+# Varsayılan Türkçe ses (kurulum, açık lisanslı bir örnek sesi indirir). Kendi sesini eklemek için
+# belgeler/kendi-sesin.md'ye bak; dosyayı "$PASAM_EV/servis/sesler/<ad>.wav" olarak koyup buraya adını yaz.
+PASAM_SES="varsayilan-erkek"
+
+# ---------------------------------------------------------------- iPhone uygulaması (isteğe bağlı)
+# Kendi Apple Developer hesabınla derlemek için. Ayrıntı: belgeler/ios.md
+# Paket kimliği (ters alan adı; App Store Connect'te oluşturacağın App ID ile aynı olmalı)
+IOS_BUNDLE_ID="com.ornek.pasam"
+# Apple Developer takım kimliği (10 karakter; developer.apple.com > Membership)
+IOS_TAKIM_KIMLIGI=""
+# Uygulamanın görünen adı
+IOS_UYGULAMA_ADI="Paşam"
+
+# Bildirim ve Canlı Etkinlik (kilit ekranı / Dynamic Island) için APNs anahtarı (.p8)
+# developer.apple.com > Keys > "Apple Push Notifications service (APNs)". Dosyayı REPOYA KOYMA;
+# kurulum onu Paşam'ın gizli klasörüne kopyalar.
+APNS_ANAHTAR_KIMLIGI=""
+APNS_ANAHTAR_DOSYASI=""
+
+# CarPlay (Apple'dan ayrı yetki başvurusu gerekir: belgeler/carplay-basvurusu.md)
+# Yetki gelene kadar "hayir" bırak; "evet" yetkisiz hesapta derlemeyi bozar.
+CARPLAY_ACIK="hayir"

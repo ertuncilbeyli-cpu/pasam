@@ -1,0 +1,628 @@
+// Mac Ekranı: Mac'in ana ekranını canlı izleme ve telefondan dokunarak yönetme.
+// Kareler ve komutlar mevcut (jetonlu) websocket bağlantısından gider; servis tarafı: servis/mac_ekran.py.
+//   tek dokunuş: tık · uzun bas: sağ tık · çift dokunuş: çift tık · tek parmakla sürükle: sürükleme
+//   iki parmak: yakınlaştır / kaydır (yakınlaşmamışken iki parmakla kaydırma Mac'te tekerlek kaydırması)
+//   üç parmakla sağa/sola: masaüstleri arası geçiş
+// Koordinatlar Mac'e 0…1 (ana ekrana göre) gider; Retina / nokta ölçeklemesi Mac tarafında yapılır.
+// Yalnız bu bölümde telefon yan yatırılabilir: yatayda görüntü tüm genişliği kullanır (iki parmakla aşağı/yukarı
+// kaydırılır, sıkıştırınca ekranın tamamı sığar); bölümden çıkınca dikeye kilitlenir.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator, AppState, Image, KeyboardAvoidingView, PanResponder, PixelRatio, Platform, Pressable, StyleSheet, Text, TextInput, View,
+  useWindowDimensions,
+  type GestureResponderEvent, type HostInstance, type NativeTouchEvent, type TextInputInstance,
+} from 'react-native';
+import Svg, { Path, Rect } from 'react-native-svg';
+import * as Haptics from 'expo-haptics';
+import * as ScreenOrientation from 'expo-screen-orientation';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+export type EkranDinleyici = ((o: any) => void) | null;
+
+type Props = {
+  gonder: (m: object) => void;
+  dinleyici: { current: EkranDinleyici };
+  bagli: boolean;          // websocket açık mı (yeniden bağlanınca akış kendiliğinden yeniden istenir)
+  geri: () => void;
+};
+
+type Kare = { id: number; uri: string };
+type Gorunum = { s: number; x: number; y: number };   // s: yakınlaştırma (1 = ekrana sığmış), x/y: görüntünün sol üstü
+type Nokta = { x: number; y: number };
+type Dokunuslar = readonly NativeTouchEvent[];
+
+const DOKUNMA_ESIK = 10;      // bu kadar kayarsa dokunuş değil sürükleme
+const UZUN_BASMA_MS = 550;
+const CIFT_TIK_MS = 280;
+const MAKS_OLCEK = 8;
+// ekranda kaplanan piksel genişliğine göre istenecek kare genişliği (biraz altı yeterince net, bant dostu)
+const genislikSec = (px: number) => (px < 1100 ? 1024 : px < 1800 ? 1600 : 2940);
+
+export function MacEkraniSimge({ renk, boy = 24 }: { renk: string; boy?: number }) {
+  return (
+    <Svg width={boy} height={boy} viewBox="0 0 24 24" fill="none" stroke={renk} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+      <Rect x={2.5} y={3.5} width={19} height={13} rx={2} />
+      <Path d="M8 20.5h8M12 16.5v4" />
+    </Svg>
+  );
+}
+
+function KlavyeSimge({ renk }: { renk: string }) {
+  return (
+    <Svg width={24} height={24} viewBox="0 0 24 24" fill="none" stroke={renk} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round">
+      <Rect x={2} y={5.5} width={20} height={13} rx={2} />
+      <Path d="M6 9.5h.01M10 9.5h.01M14 9.5h.01M18 9.5h.01M6 12.5h.01M10 12.5h.01M14 12.5h.01M18 12.5h.01M8 15.5h8" />
+    </Svg>
+  );
+}
+
+const NEDEN_YAZISI: Record<string, string> = {
+  arac: 'Araç (CarPlay) bağlıyken Mac Ekranı kapalı.',
+  'baska cihazda acildi': 'Mac Ekranı başka bir cihazda açıldı.',
+  'telefon yanit vermiyor': 'Bağlantı yavaşladı, akış durdu.',
+  arka_plan: 'Uygulama arka plana geçti.',
+};
+
+const orta = (t: Dokunuslar): Nokta => {
+  let x = 0, y = 0;
+  for (const d of t) { x += d.pageX; y += d.pageY; }
+  return { x: x / t.length, y: y / t.length };
+};
+const mesafe = (t: Dokunuslar) => Math.hypot(t[0].pageX - t[1].pageX, t[0].pageY - t[1].pageY);
+
+export function MacEkrani({ gonder, dinleyici, bagli, geri }: Props) {
+  const gonderRef = useRef(gonder);
+  gonderRef.current = gonder;
+  const yolla = (m: object) => gonderRef.current(m);
+  const girdiYolla = (m: { k: string; u?: number; v?: number; [x: string]: unknown }) => {
+    if ((m.k === 'tik' || m.k === 'sag' || m.k === 'surukle') && typeof m.u === 'number' && typeof m.v === 'number')
+      sonNokta.current = { u: m.u, v: m.v };
+    gonderRef.current({ tip: 'ekran_girdi', ...m });
+  };
+
+  const [kareler, setKareler] = useState<Kare[]>([]);
+  const kareNo = useRef(0);
+  const hazirId = useRef(-1);
+  const [durum, setDurum] = useState<'bekliyor' | 'acik' | 'kapali'>('bekliyor');
+  const [neden, setNeden] = useState('');
+  const [izinYok, setIzinYok] = useState(false);
+  const [oran, setOran] = useState(1470 / 956);   // Mac ekranı genişlik / yükseklik (ekran_bilgi ile güncellenir)
+  const bilgi = useRef({ g: 1470, y: 956 });
+  const [alan, setAlan] = useState({ w: 0, h: 0 });
+  const alanKonum = useRef<Nokta>({ x: 0, y: 0 });
+  const kutu = useRef<HostInstance>(null);
+  const [gor, setGor] = useState<Gorunum>({ s: 1, x: 0, y: 0 });
+  const gorRef = useRef(gor);
+  gorRef.current = gor;
+  const [fps, setFps] = useState(0);
+  const yuklenenler = useRef<number[]>([]);
+  const [klavye, setKlavye] = useState(false);
+  const klavyeRef = useRef(false);
+  klavyeRef.current = klavye;
+  const otoActi = useRef(false);
+  const sonMetinAlani = useRef(false);
+  const girdi = useRef<TextInputInstance>(null);
+  const onceki = useRef<string[]>([]);
+  const temizleniyor = useRef(false);
+  const [isaret, setIsaret] = useState<{ x: number; y: number; renk: string } | null>(null);
+  const [bilgiYazi, setBilgiYazi] = useState('');
+  const [ipucu, setIpucu] = useState(true);
+  const sonGenislik = useRef(1024);
+  // Yön: useWindowDimensions sahne tabanlı yapıda dönüşte güncellenmeyebiliyor; asıl kaynak ekran yönü olayı
+  const pencere = useWindowDimensions();
+  const [yonYatay, setYonYatay] = useState<boolean | null>(null);
+  const yatay = yonYatay ?? pencere.width > pencere.height;
+  useEffect(() => {
+    const yatayMi = (o: ScreenOrientation.Orientation) =>
+      o === ScreenOrientation.Orientation.LANDSCAPE_LEFT || o === ScreenOrientation.Orientation.LANDSCAPE_RIGHT;
+    ScreenOrientation.getOrientationAsync().then((o) => setYonYatay(yatayMi(o))).catch(() => {});
+    const d = ScreenOrientation.addOrientationChangeListener((e) => setYonYatay(yatayMi(e.orientationInfo.orientation)));
+    return () => ScreenOrientation.removeOrientationChangeListener(d);
+  }, []);
+  const kenar = useSafeAreaInsets();
+  const sonNokta = useRef<{ u: number; v: number } | null>(null);   // son dokunulan yer: alan değişince görünür kalsın
+
+  // Yalnız bu bölümde yan yatırmaya izin ver; çıkınca dikeye kilitle
+  useEffect(() => {
+    ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.DEFAULT).catch(() => {});
+    return () => { ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {}); };
+  }, []);
+
+  // s=1 iken görüntünün yeri. Dikey: alana sığdır. Yatay: tüm genişliği kullan (taşan kısım kaydırılır).
+  // min: en çok ne kadar uzaklaşılabilir (yatayda ekranın tamamının sığdığı ölçek)
+  const taban = useMemo(() => {
+    const { w, h } = alan;
+    if (!w || !h) return { x: 0, y: 0, w: 0, h: 0, min: 1 };
+    let fw = w, fh = w / oran;
+    if (w > h) return { x: 0, y: 0, w: fw, h: fh, min: Math.min(1, Math.min(w, h * oran) / fw) };
+    if (fh > h) { fh = h; fw = h * oran; }
+    return { x: (w - fw) / 2, y: (h - fh) / 2, w: fw, h: fh, min: 1 };
+  }, [alan, oran]);
+  const tabanRef = useRef(taban);
+  tabanRef.current = taban;
+  const alanRef = useRef(alan);
+  alanRef.current = alan;
+
+  const sinirla = (g: Gorunum): Gorunum => {
+    const t = tabanRef.current, a = alanRef.current;
+    const s = Math.min(MAKS_OLCEK, Math.max(t.min, g.s));
+    const w = t.w * s, h = t.h * s;
+    const x = w <= a.w ? (a.w - w) / 2 : Math.min(0, Math.max(a.w - w, g.x));
+    const y = h <= a.h ? (a.h - h) / 2 : Math.min(0, Math.max(a.h - h, g.y));
+    return { s, x, y };
+  };
+  // alan değişince (klavye açıldı, telefon döndü, ilk ölçüm) görünümü yeniden yerleştir:
+  // yön değiştiyse yakınlaştırma sıfırlanır; son dokunulan yer (ör. yazılan metin alanı) görünür tutulur
+  const sonYon = useRef<boolean | null>(null);
+  useEffect(() => {
+    const t = taban, a = alan;
+    if (!t.w) return;
+    const yon = a.w > a.h;
+    const dondu = sonYon.current !== null && sonYon.current !== yon;
+    sonYon.current = yon;
+    setGor((g) => {
+      const s = dondu ? 1 : g.s;
+      const n = sonNokta.current;
+      if (!n) return sinirla({ s, x: dondu ? 0 : g.x, y: dondu ? 0 : g.y });
+      return sinirla({ s, x: a.w * 0.5 - n.u * t.w * s, y: a.h * 0.4 - n.v * t.h * s });
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [taban]);
+
+  // sayfa koordinatı → Mac ekranında 0…1
+  const esle = (px: number, py: number) => {
+    const lx = px - alanKonum.current.x, ly = py - alanKonum.current.y;
+    const g = gorRef.current, t = tabanRef.current;
+    const u = (lx - g.x) / (t.w * g.s), v = (ly - g.y) / (t.h * g.s);
+    return { u, v, lx, ly, ici: t.w > 0 && u >= 0 && u <= 1 && v >= 0 && v <= 1 };
+  };
+
+  const isaretle = (lx: number, ly: number, renk: string) => {
+    setIsaret({ x: lx, y: ly, renk });
+    setTimeout(() => setIsaret((i) => (i && i.x === lx && i.y === ly ? null : i)), 380);
+  };
+  const bildir = (t: string) => { setBilgiYazi(t); setTimeout(() => setBilgiYazi((x) => (x === t ? '' : x)), 1500); };
+
+  // ---------------- servisten gelenler ----------------
+  useEffect(() => {
+    dinleyici.current = (o: any) => {
+      switch (o.tip) {
+        case 'ekran_kare': {
+          yolla({ tip: 'ekran_tamam' });     // akış denetimi: bir sonraki kare gelebilir
+          const id = ++kareNo.current;
+          const uri = `data:image/jpeg;base64,${o.veri}`;
+          // yüklenen son kare altta kalır, yenisi üstünde yüklenir (titreme olmasın); en çok 3 katman:
+          // gösterilen + yüklenmekte olan en yeni + gelen
+          setKareler((l) => {
+            const gosterilen = l.filter((k) => k.id === hazirId.current);
+            const bekleyen = l.filter((k) => k.id > hazirId.current).slice(-1);
+            return [...gosterilen, ...bekleyen, { id, uri }];
+          });
+          break;
+        }
+        case 'ekran_bilgi':
+          if (o.nokta_g > 0 && o.nokta_y > 0) { bilgi.current = { g: o.nokta_g, y: o.nokta_y }; setOran(o.nokta_g / o.nokta_y); }
+          break;
+        case 'ekran_odak': {
+          setIzinYok(o.izin === false);
+          const metin = !!o.metin;
+          // Mac'te metin alanına odaklanınca klavyeyi aç; kendimiz açtıysak odak gidince kapat
+          if (metin && !sonMetinAlani.current && !klavyeRef.current) { otoActi.current = true; girdi.current?.focus(); }
+          if (!metin && sonMetinAlani.current && otoActi.current && klavyeRef.current) { otoActi.current = false; girdi.current?.blur(); }
+          sonMetinAlani.current = metin;
+          break;
+        }
+        case 'ekran_durum':
+          if (o.acik) { setDurum('acik'); setNeden(''); }
+          else if (o.neden !== undefined) { setDurum('kapali'); setNeden(o.neden || ''); }
+          break;
+        case 'ekran_hata': setNeden(o.metin ?? ''); break;
+      }
+    };
+    return () => { dinleyici.current = null; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dinleyici]);
+
+  const istenenGenislik = () =>
+    genislikSec((tabanRef.current.w || 390) * gorRef.current.s * PixelRatio.get() * 0.75);
+  const ac = () => {
+    setDurum('bekliyor'); setNeden('');
+    sonGenislik.current = istenenGenislik();
+    yolla({ tip: 'ekran_ac', genislik: sonGenislik.current });
+  };
+  // bağlanınca / yeniden bağlanınca akışı iste; ekrandan çıkınca kapat
+  useEffect(() => {
+    if (bagli) ac();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bagli]);
+  useEffect(() => () => { gonderRef.current({ tip: 'ekran_kapat' }); }, []);
+  useEffect(() => {
+    const d = AppState.addEventListener('change', (st) => {
+      if (st === 'active') ac();
+      else if (st === 'background') yolla({ tip: 'ekran_kapat' });
+    });
+    return () => d.remove();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => { const z = setTimeout(() => setIpucu(false), 7000); return () => clearTimeout(z); }, []);
+
+  // yakınlaşınca / yataya dönünce daha net kare iste
+  useEffect(() => {
+    if (!taban.w) return;
+    const g = istenenGenislik();
+    if (g === sonGenislik.current) return;
+    const z = setTimeout(() => { sonGenislik.current = g; girdiYolla({ k: 'ayar', genislik: g }); }, 400);
+    return () => clearTimeout(z);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gor.s, taban.w]);
+
+  const yuklendi = (id: number) => {
+    if (id <= hazirId.current) return;
+    hazirId.current = id;
+    setKareler((l) => l.filter((k) => k.id >= id));
+    const simdi = Date.now();
+    yuklenenler.current = [...yuklenenler.current.filter((t) => simdi - t < 2000), simdi];
+  };
+  useEffect(() => {
+    const z = setInterval(() => {
+      const simdi = Date.now();
+      yuklenenler.current = yuklenenler.current.filter((t) => simdi - t < 2000);
+      setFps(Math.round(yuklenenler.current.length / 2));
+    }, 1000);
+    return () => clearInterval(z);
+  }, []);
+
+  // ---------------- dokunma ----------------
+  const jest = useRef({
+    mod: 'bos' as 'bos' | 'tek' | 'surukle' | 'iki' | 'uc',
+    bas: { x: 0, y: 0 } as Nokta, son: { x: 0, y: 0 } as Nokta,
+    uzunZ: undefined as ReturnType<typeof setTimeout> | undefined, uzunOldu: false,
+    d0: 0, m0: { x: 0, y: 0 } as Nokta, g0: { s: 1, x: 0, y: 0 } as Gorunum, ikiAlt: '' as '' | 'gorunum' | 'mac',
+    sonOrta: { x: 0, y: 0 } as Nokta, kaydirBirikim: { x: 0, y: 0 } as Nokta, sonKaydir: 0,
+    uc0: { x: 0, y: 0 } as Nokta, uc: { x: 0, y: 0 } as Nokta,
+    tikBekleyen: null as null | { u: number; v: number; x: number; y: number },
+    tikZ: undefined as ReturnType<typeof setTimeout> | undefined,
+    sonSurukle: 0,
+  }).current;
+
+  const uzunIptal = () => { if (jest.uzunZ) { clearTimeout(jest.uzunZ); jest.uzunZ = undefined; } };
+  const surukleBirak = (p: Nokta) => {
+    const e = esle(p.x, p.y);
+    girdiYolla({ k: 'surukle', faz: 'birak', u: e.u, v: e.v });
+  };
+  const ikiBaslat = (t: Dokunuslar) => {
+    const m = orta(t);
+    jest.d0 = Math.max(1, mesafe(t));
+    jest.m0 = { x: m.x - alanKonum.current.x, y: m.y - alanKonum.current.y };
+    jest.g0 = gorRef.current;
+    jest.ikiAlt = '';
+    jest.sonOrta = m;
+  };
+
+  const islem = {
+    // parmak sayısı değişti (ilk dokunuş, parmak eklendi / kalktı)
+    degisti(t: Dokunuslar) {
+      const n = t.length;
+      if (n >= 3) {
+        if (jest.mod === 'surukle') surukleBirak(jest.son);
+        uzunIptal();
+        if (jest.mod !== 'uc') { jest.uc0 = orta(t); jest.uc = jest.uc0; }
+        jest.mod = 'uc';
+      } else if (n === 2 && jest.mod !== 'uc') {
+        if (jest.mod === 'surukle') surukleBirak(jest.son);
+        uzunIptal();
+        ikiBaslat(t);       // ikinci parmak geldi ya da üçten ikiye inmedi: yeni taban
+        jest.mod = 'iki';
+      } else if (n === 1 && jest.mod === 'bos') {
+        jest.mod = 'tek';
+        jest.bas = jest.son = { x: t[0].pageX, y: t[0].pageY };
+        jest.uzunOldu = false;
+        uzunIptal();
+        jest.uzunZ = setTimeout(() => {
+          jest.uzunZ = undefined;
+          if (jest.mod !== 'tek') return;
+          const e = esle(jest.bas.x, jest.bas.y);
+          if (!e.ici) return;
+          jest.uzunOldu = true;
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+          isaretle(e.lx, e.ly, '#f59e0b');
+          girdiYolla({ k: 'sag', u: e.u, v: e.v });
+        }, UZUN_BASMA_MS);
+      }
+    },
+    hareket(t: Dokunuslar) {
+      const n = t.length;
+      if (jest.mod === 'uc') { if (n >= 1) jest.uc = orta(t); return; }
+      if (jest.mod === 'iki') {
+        if (n < 2) return;
+        const d = mesafe(t), mm = orta(t);
+        const m = { x: mm.x - alanKonum.current.x, y: mm.y - alanKonum.current.y };
+        if (!jest.ikiAlt) {
+          if (Math.abs(d - jest.d0) > 18) jest.ikiAlt = 'gorunum';
+          else if (Math.hypot(m.x - jest.m0.x, m.y - jest.m0.y) > 12) {
+            const t0 = tabanRef.current, a0 = alanRef.current;
+            const tasiyor = t0.w * jest.g0.s > a0.w + 1 || t0.h * jest.g0.s > a0.h + 1;
+            jest.ikiAlt = tasiyor ? 'gorunum' : 'mac';
+          }
+          else return;
+          jest.sonOrta = mm;
+        }
+        if (jest.ikiAlt === 'gorunum') {
+          // parmakların başlangıçtaki ortasının altındaki nokta, parmakların şimdiki ortasına gelsin
+          const s = Math.min(MAKS_OLCEK, Math.max(tabanRef.current.min, jest.g0.s * (d / jest.d0)));
+          const k = s / jest.g0.s;
+          setGor(sinirla({ s, x: m.x - (jest.m0.x - jest.g0.x) * k, y: m.y - (jest.m0.y - jest.g0.y) * k }));
+        } else {
+          // yakınlaşmamışken iki parmakla kaydırma: Mac'te tekerlek (içerik parmağı izler)
+          const t2 = tabanRef.current;
+          const f = t2.h > 0 ? bilgi.current.y / (t2.h * gorRef.current.s) : 1;
+          jest.kaydirBirikim.x += (mm.x - jest.sonOrta.x) * f;
+          jest.kaydirBirikim.y += (mm.y - jest.sonOrta.y) * f;
+          jest.sonOrta = mm;
+          const simdi = Date.now();
+          if (simdi - jest.sonKaydir > 40 && (Math.abs(jest.kaydirBirikim.x) >= 1 || Math.abs(jest.kaydirBirikim.y) >= 1)) {
+            const e = esle(mm.x, mm.y);
+            girdiYolla({ k: 'kaydir', dx: Math.round(jest.kaydirBirikim.x), dy: Math.round(jest.kaydirBirikim.y),
+              ...(e.ici ? { u: e.u, v: e.v } : {}) });
+            jest.kaydirBirikim = { x: 0, y: 0 }; jest.sonKaydir = simdi;
+          }
+        }
+        return;
+      }
+      if (n !== 1) return;
+      const p = { x: t[0].pageX, y: t[0].pageY };
+      jest.son = p;
+      if (jest.mod === 'tek') {
+        if (jest.uzunOldu || Math.hypot(p.x - jest.bas.x, p.y - jest.bas.y) < DOKUNMA_ESIK) return;
+        uzunIptal();
+        const b = esle(jest.bas.x, jest.bas.y);
+        if (!b.ici) { jest.mod = 'bos'; return; }
+        jest.mod = 'surukle';
+        girdiYolla({ k: 'surukle', faz: 'bas', u: b.u, v: b.v });
+      }
+      if (jest.mod === 'surukle') {
+        const simdi = Date.now();
+        if (simdi - jest.sonSurukle < 33) return;
+        jest.sonSurukle = simdi;
+        const e = esle(p.x, p.y);
+        girdiYolla({ k: 'surukle', faz: 'hareket', u: e.u, v: e.v });
+      }
+    },
+    bitti(iptal = false) {
+      uzunIptal();
+      const mod = jest.mod;
+      jest.mod = 'bos';
+      if (mod === 'surukle') { surukleBirak(jest.son); return; }
+      if (iptal) return;
+      if (mod === 'uc') {
+        const dx = jest.uc.x - jest.uc0.x, dy = jest.uc.y - jest.uc0.y;
+        if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) {
+          // trackpad gibi: parmaklar sola → sağdaki masaüstü
+          const yon = dx < 0 ? 'sag' : 'sol';
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+          girdiYolla({ k: 'masaustu', yon });
+          bildir(yon === 'sag' ? 'Sağdaki masaüstü →' : '← Soldaki masaüstü');
+        }
+        return;
+      }
+      if (mod !== 'tek' || jest.uzunOldu) return;
+      // dokunuş: kısa sürede ikincisi gelirse çift tık
+      const e = esle(jest.bas.x, jest.bas.y);
+      if (!e.ici) return;
+      const b = jest.tikBekleyen;
+      if (b && Math.hypot(b.x - e.lx, b.y - e.ly) < 30) {
+        if (jest.tikZ) clearTimeout(jest.tikZ);
+        jest.tikBekleyen = null; jest.tikZ = undefined;
+        Haptics.selectionAsync().catch(() => {});
+        isaretle(b.x, b.y, '#a78bfa');
+        girdiYolla({ k: 'tik', u: b.u, v: b.v, n: 2 });
+        return;
+      }
+      if (b && jest.tikZ) {   // uzak ikinci dokunuş: öncekini hemen tek tık olarak gönder
+        clearTimeout(jest.tikZ);
+        girdiYolla({ k: 'tik', u: b.u, v: b.v, n: 1 });
+      }
+      jest.tikBekleyen = { u: e.u, v: e.v, x: e.lx, y: e.ly };
+      isaretle(e.lx, e.ly, '#60a5fa');
+      jest.tikZ = setTimeout(() => {
+        const x = jest.tikBekleyen;
+        jest.tikBekleyen = null; jest.tikZ = undefined;
+        if (!x) return;
+        Haptics.selectionAsync().catch(() => {});
+        girdiYolla({ k: 'tik', u: x.u, v: x.v, n: 1 });
+      }, CIFT_TIK_MS);
+    },
+  };
+  const islemRef = useRef(islem);
+  islemRef.current = islem;
+
+  const tutucu = useRef(PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onMoveShouldSetPanResponder: () => true,
+    onPanResponderTerminationRequest: () => false,
+    onShouldBlockNativeResponder: () => true,
+    onPanResponderGrant: (e: GestureResponderEvent) => islemRef.current.degisti(e.nativeEvent.touches),
+    onPanResponderStart: (e: GestureResponderEvent) => islemRef.current.degisti(e.nativeEvent.touches),
+    onPanResponderMove: (e: GestureResponderEvent) => islemRef.current.hareket(e.nativeEvent.touches),
+    onPanResponderEnd: (e: GestureResponderEvent) => { if (e.nativeEvent.touches.length) islemRef.current.degisti(e.nativeEvent.touches); },
+    onPanResponderRelease: () => islemRef.current.bitti(),
+    onPanResponderTerminate: () => islemRef.current.bitti(true),
+  })).current;
+
+  // ---------------- klavye ----------------
+  // Gizli metin kutusu: kutudaki değişiklik farkı Mac'e gider (silinen kadar ⌫, eklenen metin olduğu gibi).
+  // Tahmin / kaydırarak yazma / Türkçe karakterler bu yolla doğru gider.
+  const metinDegisti = (t: string) => {
+    const yeni = Array.from(t);
+    if (temizleniyor.current && yeni.length === 0) { temizleniyor.current = false; onceki.current = []; return; }
+    const p = onceki.current;
+    let i = 0;
+    while (i < p.length && i < yeni.length && p[i] === yeni[i]) i++;
+    for (let k = 0; k < p.length - i; k++) girdiYolla({ k: 'tus', ad: 'sil' });
+    const eklenen = yeni.slice(i).join('');
+    if (eklenen) girdiYolla({ k: 'yaz', metin: eklenen });
+    onceki.current = yeni;
+  };
+  const kutuyuTemizle = () => {
+    temizleniyor.current = true;
+    onceki.current = [];
+    girdi.current?.clear();
+    setTimeout(() => { temizleniyor.current = false; }, 150);
+  };
+  const tus = (ad: string) => {
+    Haptics.selectionAsync().catch(() => {});
+    girdiYolla({ k: 'tus', ad });
+    if (ad === 'enter' || ad === 'esc' || ad === 'tab') kutuyuTemizle();
+  };
+  const klavyeDegistir = () => {
+    if (klavye) { otoActi.current = false; girdi.current?.blur(); }
+    else { otoActi.current = false; girdi.current?.focus(); }
+  };
+
+  // ---------------- görünüm ----------------
+  const rect = { left: gor.x, top: gor.y, width: taban.w * gor.s, height: taban.h * gor.s };
+  const kareVar = kareler.length > 0;
+  const durumYazi = durum === 'acik' ? (fps ? `${fps} kare/sn` : 'canlı') : durum === 'bekliyor' ? 'bağlanıyor…' : 'kapalı';
+
+  const nokta = <View style={[st.nokta, { backgroundColor: durum === 'acik' ? '#4ade80' : durum === 'bekliyor' ? '#facc15' : '#ef4444' }]} />;
+  const sifirla = Math.abs(gor.s - 1) > 0.01 && (
+    <Pressable onPress={() => { sonNokta.current = null; setGor(sinirla({ s: 1, x: 0, y: 0 })); }} hitSlop={8}
+      style={[st.ustDugme, yatay && st.yuzen]} accessibilityLabel="Yakınlaştırmayı sıfırla">
+      <Text style={st.ustDugmeYazi}>{gor.s.toFixed(1)}×</Text>
+    </Pressable>
+  );
+  const klavyeDugme = (
+    <Pressable onPress={klavyeDegistir} hitSlop={8} style={[st.ustDugme, yatay && st.yuzen, klavye && st.ustDugmeAcik]} accessibilityLabel="Klavye">
+      <KlavyeSimge renk={klavye ? '#fff' : '#bbb'} />
+    </Pressable>
+  );
+
+  return (
+    <KeyboardAvoidingView style={{ flex: 1, paddingLeft: yatay ? kenar.left : 0, paddingRight: yatay ? kenar.right : 0 }}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      {!yatay && (
+        <View style={st.ust}>
+          <Pressable onPress={geri} hitSlop={12} accessibilityLabel="Ana menüye dön"><Text style={st.geri}>‹</Text></Pressable>
+          {nokta}
+          <Text style={st.ad}>Mac Ekranı</Text>
+          <Text style={st.durum}>{durumYazi}</Text>
+          <View style={{ flex: 1 }} />
+          {sifirla}
+          {klavyeDugme}
+        </View>
+      )}
+
+      <View style={{ flex: 1 }}>
+      <View ref={kutu} style={st.alan} {...tutucu.panHandlers}
+        onLayout={(e) => {
+          const { width, height } = e.nativeEvent.layout;
+          setAlan({ w: width, h: height });
+          kutu.current?.measureInWindow((x: number, y: number) => { alanKonum.current = { x, y }; });
+        }}>
+        {kareler.map((k) => (
+          <Image key={k.id} source={{ uri: k.uri }} style={[st.kare, rect]} resizeMode="stretch" fadeDuration={0}
+            onLoad={() => yuklendi(k.id)} onError={() => yuklendi(k.id)} />
+        ))}
+        {isaret && <View pointerEvents="none" style={[st.isaret, { left: isaret.x - 16, top: isaret.y - 16, borderColor: isaret.renk }]} />}
+        {!kareVar && (
+          <View style={st.orta} pointerEvents="box-none">
+            {durum === 'kapali' ? (
+              <>
+                <Text style={st.ortaYazi}>{NEDEN_YAZISI[neden] ?? (neden ? `Akış durdu: ${neden}` : 'Akış durdu.')}</Text>
+                {neden !== 'arac' && (
+                  <Pressable style={st.dugme} onPress={ac}><Text style={st.dugmeYazi}>Yeniden dene</Text></Pressable>
+                )}
+              </>
+            ) : (
+              <>
+                <ActivityIndicator color="#aaa" />
+                <Text style={st.ortaYazi}>{bagli ? 'Mac ekranı açılıyor…' : 'Paşam\'a bağlanılıyor…'}</Text>
+              </>
+            )}
+          </View>
+        )}
+        {kareVar && durum === 'kapali' && (
+          <Pressable style={[st.serit, yatay && { top: 52 }]} onPress={neden === 'arac' ? undefined : ac}>
+            <Text style={st.seritYazi}>{NEDEN_YAZISI[neden] ?? 'Akış durdu.'}{neden === 'arac' ? '' : ' Yeniden başlatmak için dokun.'}</Text>
+          </Pressable>
+        )}
+        {izinYok && (
+          <View style={[st.serit, yatay && { top: 52 }]} pointerEvents="none">
+            <Text style={st.seritYazi}>Mac'te Erişilebilirlik izni yok: tıklama ve klavye çalışmayabilir.</Text>
+          </View>
+        )}
+        {!!bilgiYazi && <View style={st.rozet} pointerEvents="none"><Text style={st.rozetYazi}>{bilgiYazi}</Text></View>}
+        {ipucu && kareVar && (
+          <View style={st.ipucu} pointerEvents="none">
+            <Text style={st.ipucuYazi}>Dokun: tık · Uzun bas: sağ tık · İki kez: çift tık · Sürükle: taşı{'\n'}İki parmak: yakınlaştır/kaydır · Üç parmak sağa/sola: masaüstü</Text>
+          </View>
+        )}
+      </View>
+      {yatay && (
+        // yatayda başlık yok: görüntü tüm alanı kullansın, denetimler köşelerde yüzsün
+        <View style={st.yuzenSatir} pointerEvents="box-none">
+          <Pressable onPress={geri} hitSlop={10} style={[st.ustDugme, st.yuzen]} accessibilityLabel="Ana menüye dön">
+            <Text style={[st.geri, { fontSize: 26, lineHeight: 28 }]}>‹</Text>
+          </Pressable>
+          <View style={[st.yuzen, st.yuzenDurum]} pointerEvents="none">{nokta}<Text style={st.durum}>{durumYazi}</Text></View>
+          <View style={{ flex: 1 }} pointerEvents="none" />
+          {sifirla}
+          {klavyeDugme}
+        </View>
+      )}
+      </View>
+
+      {klavye && (
+        <View style={st.tuslar}>
+          {([['esc', 'esc'], ['tab', '⇥'], ['sol', '←'], ['yukari', '↑'], ['asagi', '↓'], ['sag', '→'], ['sil', '⌫'], ['enter', '⏎']] as const).map(([ad, yazi]) => (
+            <Pressable key={ad} onPress={() => tus(ad)} style={({ pressed }) => [st.tus, pressed && { backgroundColor: '#3a3a42' }]}
+              accessibilityLabel={ad}>
+              <Text style={st.tusYazi}>{yazi}</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+      <TextInput ref={girdi} style={st.gizliGirdi} autoCorrect={false} autoCapitalize="none" spellCheck={false} autoComplete="off"
+        keyboardAppearance="dark" returnKeyType="default" submitBehavior="submit" caretHidden
+        onChangeText={metinDegisti}
+        onKeyPress={(e) => { if (e.nativeEvent.key === 'Backspace' && onceki.current.length === 0) girdiYolla({ k: 'tus', ad: 'sil' }); }}
+        onSubmitEditing={() => { girdiYolla({ k: 'tus', ad: 'enter' }); kutuyuTemizle(); }}
+        onFocus={() => setKlavye(true)} onBlur={() => { setKlavye(false); otoActi.current = false; }} />
+    </KeyboardAvoidingView>
+  );
+}
+
+const st = StyleSheet.create({
+  ust: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#333' },
+  geri: { color: '#aaa', fontSize: 32, fontWeight: '300', lineHeight: 34 },
+  nokta: { width: 9, height: 9, borderRadius: 5 },
+  ad: { color: '#fff', fontSize: 17, fontWeight: '700' },
+  durum: { color: '#888', fontSize: 12, fontVariant: ['tabular-nums'] },
+  ustDugme: { minWidth: 40, height: 34, borderRadius: 10, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.08)' },
+  ustDugmeAcik: { backgroundColor: 'rgba(59,130,246,0.6)' },
+  ustDugmeYazi: { color: '#ddd', fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  alan: { flex: 1, backgroundColor: '#000', overflow: 'hidden' },
+  yuzenSatir: { position: 'absolute', top: 8, left: 8, right: 8, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  yuzen: { backgroundColor: 'rgba(20,20,24,0.72)', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.18)' },
+  yuzenDurum: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 34, borderRadius: 10, paddingHorizontal: 10 },
+  kare: { position: 'absolute' },
+  isaret: { position: 'absolute', width: 32, height: 32, borderRadius: 16, borderWidth: 2.5, backgroundColor: 'rgba(255,255,255,0.15)' },
+  orta: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', gap: 14, padding: 24 },
+  ortaYazi: { color: '#aaa', fontSize: 15, textAlign: 'center' },
+  dugme: { backgroundColor: '#3b82f6', borderRadius: 12, paddingHorizontal: 18, paddingVertical: 11 },
+  dugmeYazi: { color: '#fff', fontSize: 15, fontWeight: '600' },
+  serit: { position: 'absolute', left: 10, right: 10, top: 10, backgroundColor: 'rgba(30,30,34,0.92)', borderRadius: 10, padding: 10 },
+  seritYazi: { color: '#fbbf24', fontSize: 13, textAlign: 'center' },
+  rozet: { position: 'absolute', alignSelf: 'center', top: '42%', backgroundColor: 'rgba(0,0,0,0.75)', borderRadius: 14,
+    paddingHorizontal: 16, paddingVertical: 10 },
+  rozetYazi: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  ipucu: { position: 'absolute', left: 10, right: 10, bottom: 10, backgroundColor: 'rgba(20,20,24,0.88)', borderRadius: 10, padding: 9 },
+  ipucuYazi: { color: '#cfcfd4', fontSize: 12, lineHeight: 17, textAlign: 'center' },
+  tuslar: { flexDirection: 'row', gap: 6, paddingHorizontal: 8, paddingVertical: 7, backgroundColor: '#18181c',
+    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#333' },
+  tus: { flex: 1, height: 38, borderRadius: 8, backgroundColor: '#26262c', alignItems: 'center', justifyContent: 'center' },
+  tusYazi: { color: '#fff', fontSize: 15, fontWeight: '600' },
+  gizliGirdi: { position: 'absolute', left: -100, bottom: 0, width: 10, height: 10, opacity: 0 },
+});

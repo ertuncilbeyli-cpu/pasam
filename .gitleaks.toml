@@ -1,0 +1,7 @@
+# gitleaks yapılandırması: varsayılan kurallar + yanlış alarm istisnaları
+[extend]
+useDefault = true
+
+[allowlist]
+description = "CocoaPods 'SPEC CHECKSUMS' satırları herkese açık podspec SHA1 sağlama toplamlarıdır, gizli anahtar değil"
+paths = ['''mobil/ios/Podfile\.lock''']

@@ -1,0 +1,7 @@
+# Paşam servisi Python bağımlılıkları (kur.sh bunları Paşam'a özel ortama kurar: uv pip install -r)
+pocket-tts==4.0.1        # Kyutai Pocket TTS (MIT) — Türkçe konuşma motoru
+mlx-whisper==0.4.3       # Apple MLX Whisper (MIT) — ses tanıma (Apple Silicon)
+huggingface_hub>=0.30    # modelleri resmi depolarından indirmek için
+sounddevice==0.5.6
+websockets==17.4
+numpy>=2.0

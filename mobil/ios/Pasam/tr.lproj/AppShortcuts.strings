@@ -1,0 +1,5 @@
+/* Siri söyleyişleri (Türkçe): "Hey Siri, Paşam'a sor" */
+"Ask ${applicationName}" = "${applicationName}'a sor";
+"Talk to ${applicationName}" = "${applicationName} ile konuş";
+"Question for ${applicationName}" = "${applicationName}'ya sor";
+"Ask ${applicationName} something" = "${applicationName}'a bir şey sor";

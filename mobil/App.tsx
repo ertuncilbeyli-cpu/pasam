@@ -1,0 +1,1349 @@
+// Paşam — telefondan Mac'teki Paşam'la konuşma uygulaması.
+// Mac'teki servis (servis/pasam.py) telefon kapısını 127.0.0.1:47801'de açar; Tailscale serve bunu
+// https://<mac>.<tailnet>.ts.net adresine taşır. Bağlantı kodu: wss://<adres>/?jeton=<jeton>
+import Svg, { Path } from 'react-native-svg';
+import { StatusBar } from 'expo-status-bar';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ActionSheetIOS, ActivityIndicator, Alert, Animated, AppState, Image, FlatList, Keyboard, KeyboardAvoidingView, Linking, Platform, Pressable,
+  StyleSheet, Text, TextInput, View,
+  ScrollView,
+} from 'react-native';
+import Kafa from './Kafa';
+import { bildirimDokunusu, pushTokenAl, rozetiSil } from './Bildirim';
+import { NotDefteri, type NotBaslik } from './Notlar';
+import { Goruntuleyici, MedyaArsivi, MedyaBalon, medyaAdresi, type MedyaOge } from './Medya';
+import { MacEkrani, MacEkraniSimge, type EkranDinleyici } from './MacEkrani';
+import { CanliAyar } from './CanliEtkinlik';
+import { DokunmaSesi } from './Dokunma';
+import * as ImagePicker from 'expo-image-picker';
+import * as DocumentPicker from 'expo-document-picker';
+
+// telefondan Mac'e giden ek: önce yüklenir (Mac'te Drive'daki "telefondan" klasörüne), sonra mesajla gider
+type Ek = { anahtar: string; uri: string; ad: string; tur: string; yuzde: number; oge?: MedyaOge; hata?: boolean };
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import * as Clipboard from 'expo-clipboard';
+import * as Haptics from 'expo-haptics';
+import * as Speech from 'expo-speech';
+import { File, Paths } from 'expo-file-system';
+import {
+  AudioModule, RecordingPresets, createAudioPlayer, setAudioModeAsync, setIsAudioActiveAsync, useAudioRecorder,
+  type AudioPlayer,
+} from 'expo-audio';
+
+// WhatsApp taslağı: dokununca WhatsApp o sohbette mesaj yazılı açılır; göndermeyi kullanıcı yapar
+type Baglanti = { id: string; tur: string; kisi: string; numara: string; url: string; metin: string; not?: string };
+type Mesaj = { id: string; tur: 'ben' | 'o' | 'bilgi' | 'hata' | 'medya' | 'baglanti'; metin: string; medya?: MedyaOge; zaman?: number; baglanti?: Baglanti };
+// Tek sohbet var (sohbet listesi yok). Ajan = bir Claude Code oturumu; aynı oturumu sürdüren çalışmalar tek satır.
+type Ekran = 'sohbet' | 'medya' | 'ajanlar' | 'ajan' | 'notlar';
+type AjanOzet = { id: string; ad: string; klasor: string; basla?: number; bitis?: number | null; aktif: boolean; son: number; kayit: boolean;
+  konu?: string; ozet?: string; ad_verildi?: boolean; arsiv?: boolean; calisma?: number };
+type AjanOlay = { tur: 'ben' | 'o' | 'arac' | 'sonuc' | 'bilgi'; metin: string; zaman?: number | null; hata?: boolean };
+// Öndeyken sessiz anahtarına uyar (iOS "ambient"). Arka plana geçerken "playback"e döner ki konuşma sürsün
+// (iOS'ta arka planda çalabilen mod sessiz anahtarını yok sayar; ikisi birden mümkün değil).
+// playback kategorisi: ses tuşları zil değil medya sesini değiştirir (ambient'te zili değiştirir)
+const SES_AYARI = { playsInSilentMode: true, allowsRecording: false, shouldPlayInBackground: true } as const;
+const ARKA_PLAN_SES = { playsInSilentMode: true, allowsRecording: false, shouldPlayInBackground: true } as const;
+
+const AYAR_DOSYASI = new File(Paths.document, 'baglanti.json');
+let sayac = 0;
+const yeniId = () => `${Date.now()}-${sayac++}`;
+// balonun altındaki saat (WhatsApp gibi): bugünse yalnız saat, değilse gün + saat
+const iki = (n: number) => String(n).padStart(2, '0');
+function saatYazi(ms?: number) {
+  if (!ms) return '';
+  const d = new Date(ms), b = new Date();
+  const hm = `${iki(d.getHours())}:${iki(d.getMinutes())}`;
+  if (d.toDateString() === b.toDateString()) return hm;
+  const dun = new Date(b); dun.setDate(b.getDate() - 1);
+  if (d.toDateString() === dun.toDateString()) return `Dün ${hm}`;
+  return `${d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' })} ${hm}`;
+}
+
+// Medya düğmesi simgesi: küçük resim çerçevesi (dağ + güneş), ek paket gerektirmez
+function MedyaSimge({ renk }: { renk: string }) {
+  return (
+    <View style={{ width: 22, height: 18, borderWidth: 1.8, borderColor: renk, borderRadius: 4, overflow: 'hidden' }}>
+      <View style={{ position: 'absolute', top: 3, right: 3, width: 4, height: 4, borderRadius: 2, backgroundColor: renk }} />
+      <View style={{ position: 'absolute', bottom: -6, left: 1, width: 11, height: 11, backgroundColor: renk, transform: [{ rotate: '45deg' }] }} />
+      <View style={{ position: 'absolute', bottom: -5, left: 8, width: 8, height: 8, backgroundColor: renk, transform: [{ rotate: '45deg' }] }} />
+    </View>
+  );
+}
+
+// Not defteri simgesi: çizgili kâğıt
+function NotSimge({ renk, boy = 20 }: { renk: string; boy?: number }) {
+  return (
+    <Svg width={boy} height={boy * 1.1} viewBox="0 0 20 22">
+      <Path d="M3 2h11l3 3v15H3z" stroke={renk} strokeWidth={1.8} fill="none" strokeLinejoin="round" />
+      <Path d="M6.5 8h7M6.5 11.5h7M6.5 15h4.5" stroke={renk} strokeWidth={1.6} strokeLinecap="round" />
+    </Svg>
+  );
+}
+
+// Ses düğmesi simgesi: hoparlör + dalgalar; sessizde üstü çizili
+function SesSimge({ renk, sessiz }: { renk: string; sessiz: boolean }) {
+  return (
+    <Svg width={24} height={20} viewBox="0 0 24 20">
+      <Path d="M2 7h4l5-4.5v15L6 13H2z" fill={renk} />
+      {sessiz ? (
+        <Path d="M15 6.5l6 7M21 6.5l-6 7" stroke={renk} strokeWidth={2} strokeLinecap="round" />
+      ) : (
+        <Path d="M14.5 7a4 4 0 0 1 0 6M17.5 4.5a7.5 7.5 0 0 1 0 11" stroke={renk} strokeWidth={1.8} fill="none" strokeLinecap="round" />
+      )}
+    </Svg>
+  );
+}
+
+const DURUM_YAZISI: Record<string, string> = {
+  baglaniyor: 'Bağlanıyor…', bekliyor: 'Hazır', dinliyor: 'Dinliyor…', yaziya_ceviriyor: 'Ne dedin, bakıyorum…',
+  dusunuyor: 'Düşünüyor…', konusuyor: 'Konuşuyor', kopuk: 'Bağlantı yok',
+};
+// düşünürken kafanın altındaki söz balonu
+const DUSUNCE: Record<string, string> = {
+  yaziya_ceviriyor: 'Ne dedin, bir bakayım…', dusunuyor: 'Düşünüyorum patron…',
+};
+const DURUM_RENGI: Record<string, string> = {
+  bekliyor: '#4ade80', dinliyor: '#40d9ff', yaziya_ceviriyor: '#ffc726', dusunuyor: '#ffc726',
+  konusuyor: '#ff4d1f', baglaniyor: '#8c8c8c', kopuk: '#ef4444',
+};
+
+function adresCoz(kod: string): string | null {
+  // React Native'in URL sınıfı searchParams'ı desteklemiyor: düz ifadeyle ayrıştır
+  const t = kod.trim().replace(/^https:/, 'wss:').replace(/^http:/, 'ws:');
+  const m = t.match(/^(wss?):\/\/([^\s/?#]+)\/?\?(?:.*&)?jeton=([\w-]+)/);
+  return m ? `${m[1]}://${m[2]}/?jeton=${m[3]}` : null;
+}
+
+// ---------------- ses kuyruğu: Paşam'ın cümleleri sırayla çalar ----------------
+type SesOge = { uri: string; metinler?: string[]; sure?: number };
+class SesKuyrugu {
+  // İki oynatıcı: biri çalarken öbürü sıradaki parçayı önceden yükler; bitince anında geçer (kesintisiz).
+  // iOS "bitti"yi ses hoparlöre/kulaklığa tam ulaşmadan bildirir (Bluetooth'ta daha erken). Bu yüzden biten
+  // oynatıcı durdurulmaz ve hemen üzerine yeni parça yüklenmez: kuyruğu kendi kendine boşaltsın.
+  private oyuncular: AudioPlayer[] = [];
+  private icerik: (SesOge | null)[] = [null, null];
+  private aktif = 0;
+  private hazir = false;          // aktif olmayan oynatıcıda sıradaki parça yüklü mü
+  private kuyruk: SesOge[] = [];
+  private caliyor = false;
+  private gecis = 0;              // son parça geçişinin zamanı
+  private yedek?: ReturnType<typeof setTimeout>;
+  private yukZaman?: ReturnType<typeof setTimeout>;
+  basladi: (metinler: string[] | undefined) => void = () => {};   // bir parça çalmaya başladı
+  constructor(private degisti: (c: boolean) => void) {}
+  get aktifMi() { return this.caliyor || this.okunan > 0; }
+  private hazirla() {
+    if (this.oyuncular.length) return;
+    for (let i = 0; i < 2; i++) {
+      const o = createAudioPlayer(null);
+      o.addListener('playbackStatusUpdate', (st) => {
+        if (!st.didJustFinish || i !== this.aktif || !this.caliyor) return;
+        if (Date.now() - this.gecis < 300) return;    // önceki parçadan kalma geç "bitti" olayı
+        this.sonraki();
+      });
+      this.oyuncular.push(o);
+    }
+  }
+  ekle(base64: string, bicim = 'mp3', metinler?: string[], sure?: number) {
+    const f = new File(Paths.cache, `pasam-${yeniId()}.${bicim === 'wav' ? 'wav' : 'mp3'}`);
+    f.write(base64, { encoding: 'base64' });
+    this.kuyruk.push({ uri: f.uri, metinler, sure: Number(sure) || undefined });
+    this.hazirla();
+    if (!this.caliyor) this.sonraki();
+    else this.onYukle(0);
+  }
+  // sıradaki parçayı boştaki oynatıcıya yükle; o oynatıcı az önce bittiyse kuyruğunun boşalmasını bekle
+  private onYukle(gecikme: number) {
+    if (this.hazir || !this.kuyruk.length || this.yukZaman) return;
+    const yukle = () => {
+      this.yukZaman = undefined;
+      if (this.hazir || !this.caliyor || !this.kuyruk.length) return;
+      const i = 1 - this.aktif;
+      const o = this.kuyruk.shift()!;
+      this.oyuncular[i].replace({ uri: o.uri });
+      this.icerik[i] = o;
+      this.hazir = true;
+    };
+    const gecen = Date.now() - this.gecis;
+    if (gecikme > 0 && gecen < gecikme) this.yukZaman = setTimeout(yukle, gecikme - gecen);
+    else yukle();
+  }
+  private sonraki() {
+    clearTimeout(this.yedek);
+    let i: number;
+    if (this.hazir) {
+      i = 1 - this.aktif; this.hazir = false;      // biteni durdurma: son hecesi hâlâ çıkıyor olabilir
+    } else {
+      clearTimeout(this.yukZaman); this.yukZaman = undefined;
+      const o = this.kuyruk.shift();
+      if (!o) { this.caliyor = false; this.degisti(false); return; }
+      i = 1 - this.aktif;     // az önce biten oynatıcıya dokunma, öbürünü kullan
+      this.oyuncular[i].replace({ uri: o.uri });
+      this.icerik[i] = o;
+    }
+    this.aktif = i;
+    this.gecis = Date.now();
+    this.oyuncular[i].play();
+    if (!this.caliyor) { this.caliyor = true; this.degisti(true); }
+    const oge = this.icerik[i];
+    this.basladi(oge?.metinler);
+    // "bitti" olayı hiç gelmezse kuyruk takılmasın
+    if (oge?.sure) this.yedek = setTimeout(() => {
+      if (this.caliyor && this.aktif === i && this.icerik[i] === oge) this.sonraki();
+    }, (oge.sure + 2) * 1000);
+    this.onYukle(450);
+  }
+  sustur() {
+    clearTimeout(this.yedek); clearTimeout(this.yukZaman); this.yukZaman = undefined;
+    this.kuyruk = []; this.hazir = false;
+    this.oyuncular.forEach((o) => o.pause());
+    this.caliyor = false;
+    this.okunan = 0; Speech.stop();
+    this.degisti(false);
+    this.susturuldu();
+  }
+  susturuldu: () => void = () => {};
+
+  // ---- iPhone'un kendi Türkçe sesi: Mac metni yollar, telefon okur (dosya yok, kesinti yok) ----
+  private okunan = 0;               // sırada bekleyen + okunan cümle sayısı
+  private iphoneSesi: string | undefined;
+  bittiBildir: () => void = () => {};
+  async sesSec() {
+    try {
+      const sesler = (await Speech.getAvailableVoicesAsync()).filter((v) => v.language?.startsWith('tr'));
+      // en kaliteli Türkçe ses (gelişmiş/premium indirilmişse o)
+      const puan = (v: Speech.Voice) => (v.quality === Speech.VoiceQuality.Enhanced ? 2 : 0) + (/premium/i.test(v.identifier) ? 3 : 0);
+      this.iphoneSesi = sesler.sort((a, b) => puan(b) - puan(a))[0]?.identifier;
+    } catch {}
+  }
+  konus(metin: string) {
+    this.okunan++;
+    if (this.okunan === 1) this.degisti(true);
+    const bitti = () => {
+      this.okunan = Math.max(0, this.okunan - 1);
+      if (this.okunan === 0) { this.degisti(this.caliyor); this.bittiBildir(); }
+    };
+    Speech.speak(metin, { language: 'tr-TR', voice: this.iphoneSesi, rate: 0.53, pitch: 0.95,
+      onDone: bitti, onError: bitti });
+  }
+}
+
+// ---------------- ajan şeridi: yanıp sönen yeşil ışık ----------------
+function YanipSonen({ renk = '#33ff66' }: { renk?: string }) {
+  const p = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const a = Animated.loop(Animated.sequence([
+      Animated.timing(p, { toValue: 1, duration: 700, useNativeDriver: true }),
+      Animated.timing(p, { toValue: 0, duration: 700, useNativeDriver: true }),
+    ]));
+    a.start();
+    return () => a.stop();
+  }, [p]);
+  return <Animated.View style={[s.ajanIsik, { backgroundColor: renk, opacity: p.interpolate({ inputRange: [0, 1], outputRange: [0.25, 1] }) }]} />;
+}
+
+// "5 dk önce" gibi
+function onceYazi(sn?: number | null) {
+  if (!sn) return '';
+  const f = Math.max(0, Date.now() / 1000 - sn);
+  if (f < 60) return 'az önce';
+  if (f < 3600) return `${Math.floor(f / 60)} dk önce`;
+  if (f < 86400) return `${Math.floor(f / 3600)} sa önce`;
+  return new Date(sn * 1000).toLocaleString('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+}
+function sureYazi(bas?: number, bit?: number | null) {
+  if (!bas) return '';
+  const d = Math.max(0, Math.round(((bit ?? Date.now() / 1000) - bas) / 60));
+  return d < 60 ? `${d} dk` : `${Math.floor(d / 60)} sa ${d % 60} dk`;
+}
+// ajan şu an ne yapıyor: son olaydan
+function simdiYazi(olaylar: AjanOlay[]) {
+  const o = olaylar[olaylar.length - 1];
+  if (!o) return 'Başlıyor…';
+  if (o.tur === 'arac') return `🔧 ${o.metin}`;
+  if (o.tur === 'o') return 'Yazıyor…';
+  if (o.tur === 'sonuc') return 'Sonuca bakıyor…';
+  if (o.tur === 'ben') return 'Görevi okuyor…';
+  return o.metin;
+}
+
+function AjanSeridi({ adlar, ac }: { adlar: string[]; ac: () => void }) {
+  const p = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const a = Animated.loop(Animated.sequence([
+      Animated.timing(p, { toValue: 1, duration: 700, useNativeDriver: true }),
+      Animated.timing(p, { toValue: 0, duration: 700, useNativeDriver: true }),
+    ]));
+    a.start();
+    return () => a.stop();
+  }, [p]);
+  return (
+    <Pressable style={({ pressed }) => [s.ajan, pressed && { opacity: 0.6 }]} onPress={ac} accessibilityLabel="Ajanları göster">
+      <Animated.View style={[s.ajanIsik, { opacity: p.interpolate({ inputRange: [0, 1], outputRange: [0.25, 1] }) }]} />
+      <Text style={s.ajanSayi}>{adlar.length} ajan çalışıyor</Text>
+      <Text style={s.ajanAd} numberOfLines={1}>{adlar.join(', ')}</Text>
+      <Text style={s.ajanOk}>›</Text>
+    </Pressable>
+  );
+}
+
+// ---------------- kurulum: bağlantı kodunu yapıştır ----------------
+function Kurulum({ kaydet }: { kaydet: (adres: string) => void }) {
+  const [kod, setKod] = useState('');
+  const dene = (t: string) => {
+    const a = adresCoz(t);
+    if (!a) { Alert.alert('Geçersiz kod', "Mac'te kopyalanan bağlantı kodunu yapıştır (wss://…?jeton=…)."); return; }
+    kaydet(a);
+  };
+  return (
+    <View style={s.kurulum}>
+      <Text style={s.baslikBuyuk}>Paşam</Text>
+      <Text style={s.aciklama}>
+        Mac'teki Paşam'a bağlanmak için bağlantı kodu gerekiyor. Telefonda Tailscale açık olmalı. En kolayı: Mac'teki Paşam kurulum penceresindeki karekodu iPhone kamerasıyla okut.
+      </Text>
+      <TextInput style={s.kodKutusu} value={kod} onChangeText={setKod} placeholder="wss://…?jeton=…"
+        placeholderTextColor="#666" autoCapitalize="none" autoCorrect={false} multiline />
+      <Pressable style={s.dugme} onPress={async () => { const t = await Clipboard.getStringAsync(); setKod(t); dene(t); }}>
+        <Text style={s.dugmeYazi}>Panodan yapıştır ve bağlan</Text>
+      </Pressable>
+      {kod.length > 0 && (
+        <Pressable style={[s.dugme, s.dugmeIkincil]} onPress={() => dene(kod)}>
+          <Text style={s.dugmeYazi}>Bağlan</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+// ---------------- ana ekran ----------------
+function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
+  const [durum, setDurum] = useState('baglaniyor');
+  const [mesajlar, setMesajlar] = useState<Mesaj[]>([]);
+  const [ajanlar, setAjanlar] = useState<string[]>([]);
+  const [secenekler, setSecenekler] = useState<string[]>([]);
+  // Paşam meşgulken gönderilen, serviste sırada bekleyen mesajlar (✕ ile sıradan çıkarılır)
+  const [sira, setSira] = useState<{ id: string; metin: string; kaynak?: string }[]>([]);
+  const [ekran, setEkran] = useState<Ekran>('sohbet');
+  // açılışta ana menü (Not defteri / Paşam); notTek: not defteri menüden tek başına açık
+  const [anaMenu, setAnaMenu] = useState(true);
+  const [notTek, setNotTek] = useState(false);
+  // Mac Ekranı: menüden açılır; kareler / odak bilgisi isle() → ekranDinleyici ile doğrudan bileşene gider
+  const [macTek, setMacTek] = useState(false);
+  const ekranDinleyici = useRef<EkranDinleyici>(null);
+  const [medyalar, setMedyalar] = useState<MedyaOge[] | null>(null);
+  const [acikMedya, setAcikMedya] = useState<MedyaOge | null>(null);
+  const [ortam, setOrtam] = useState('');
+  const [klavye, setKlavye] = useState(false);
+  const seviye = useRef(0);
+  const ortamZaman = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [silinecek, setSilinecek] = useState<string | null>(null);
+  const [yazi, setYazi] = useState('');
+  const [kayitta, setKayitta] = useState(false);
+  const [ekler, setEkler] = useState<Ek[]>([]);
+  const [kota, setKota] = useState<{ haftalik: number; sifirlanma?: number } | null>(null);
+  const [sessiz, setSessiz] = useState(false);   // sessiz kip: Paşam telefonda konuşmaz, yalnız yazar
+  const [sesCaliyor, setSesCaliyor] = useState(false);
+  // kafaya dokununca tepki sesi telefondan (hazır dosya) çalar; servise yalnız "dokundu" bilgisi gider
+  const [dokunmaCaliyor, setDokunmaCaliyor] = useState(false);
+  const dokunma = useRef<DokunmaSesi | null>(null);
+  if (!dokunma.current) dokunma.current = new DokunmaSesi(setDokunmaCaliyor);
+  useEffect(() => { dokunma.current?.hazirla(); return () => dokunma.current?.sustur(); }, []);
+  const [okunanId, setOkunanId] = useState<string | null>(null);   // 'sesli oku' ile okunan mesaj
+  const [notBasliklar, setNotBasliklar] = useState<NotBaslik[] | null>(null);
+  const bildirimOku = useRef<{ metin: string; zaman: number } | null>(null);   // dokunulan bildirimin metni: bağlanınca okunur
+  // ajanlar ekranı: liste + seçili ajanın canlı akışı
+  const [ajanListesi, setAjanListesi] = useState<AjanOzet[] | null>(null);
+  const [arsivdekiler, setArsivdekiler] = useState<AjanOzet[]>([]);
+  const [arsivAcik, setArsivAcik] = useState(false);
+  const [acikAjan, setAcikAjan] = useState<string | null>(null);
+  const [ajanOlaylari, setAjanOlaylari] = useState<AjanOlay[]>([]);
+  const [ajanAktif, setAjanAktif] = useState(false);
+  const acikAjanRef = useRef<string | null>(null);
+  const ajanOfset = useRef(0);
+  // telefonda ses çalarken ağız oynasın (iPhone sesinde ses seviyesi bilinmiyor: hafif rastgele titreşim)
+  useEffect(() => {
+    if (!sesCaliyor) { seviye.current = 0; return; }
+    const z = setInterval(() => { seviye.current = 0.25 + Math.random() * 0.6; }, 90);
+    return () => { clearInterval(z); seviye.current = 0; };
+  }, [sesCaliyor]);
+  const ws = useRef<WebSocket | null>(null);
+  const liste = useRef<FlatList<Mesaj>>(null);
+  // cevap tutucusu: son = gelen tam metin, goster = ekranda açılan uzunluk (senkronda ses çaldıkça ilerler)
+  type Tutucu = { id: string | null; ofset: number; son: string; goster: number; olusma: number };
+  const yeniTutucu = (): Tutucu => ({ id: null, ofset: 0, son: '', goster: 0, olusma: Date.now() });
+  const cevap = useRef<Tutucu>(yeniTutucu());
+  const bekleyenler = useRef<Tutucu[]>([]);   // önceki cevaplardan sesi henüz çalmamış yazısı olanlar
+  const sesZaman = useRef(0);
+  const ses = useRef(new SesKuyrugu(setSesCaliyor)).current;
+  const yaziAc = useCallback((h: Tutucu) => {
+    const parca = h.son.slice(h.ofset, Math.max(h.goster, h.ofset)).trim();
+    if (!parca) return;
+    if (h.id === null) {
+      const id = yeniId(); h.id = id;
+      setMesajlar((m) => [...m, { id, tur: 'o', metin: parca, zaman: Date.now() }]);
+    } else {
+      const id = h.id;
+      setMesajlar((m) => m.map((x) => (x.id === id ? { ...x, metin: parca } : x)));
+    }
+  }, []);
+  const hepsiniAc = useCallback(() => {
+    for (const h of [...bekleyenler.current, cevap.current]) {
+      if (h.goster < h.son.length) { h.goster = h.son.length; yaziAc(h); }
+    }
+    bekleyenler.current = [];
+  }, [yaziAc]);
+  useEffect(() => {
+    ses.sesSec();
+    // iPhone sesi bitince Mac'e haber ver: "bitti"yi ve bildirimi o zaman göndersin
+    ses.bittiBildir = () => { if (ws.current?.readyState === WebSocket.OPEN) ws.current.send(JSON.stringify({ tip: 'konusma_bitti' })); };
+    // bir cümlenin sesi çalmaya başlayınca o cümlenin yazısını aç
+    ses.basladi = (metinler) => {
+      sesZaman.current = Date.now();
+      for (const m of metinler ?? []) {
+        if (!m) continue;
+        const h = [...bekleyenler.current, cevap.current].find((x) => x.son.indexOf(m, x.goster) >= 0 || x.son.indexOf(m, x.ofset) >= 0);
+        if (!h) continue;
+        let i = h.son.indexOf(m, h.goster);
+        if (i < 0) i = h.son.indexOf(m, h.ofset);
+        const yeni = i + m.length;
+        if (yeni > h.goster) { h.goster = yeni; yaziAc(h); }
+      }
+      bekleyenler.current = bekleyenler.current.filter((h) => h.goster < h.son.length);
+    };
+    ses.susturuldu = () => hepsiniAc();
+    // güvenlik ağı: ses gelmezse/çalmazsa yazı takılı kalmasın
+    const z = setInterval(() => {
+      if (ses.aktifMi) return;
+      const simdi = Date.now();
+      const takili = [...bekleyenler.current, cevap.current].some(
+        (h) => h.goster < h.son.length && simdi - Math.max(sesZaman.current, h.olusma) > 7000);
+      if (takili) hepsiniAc();
+    }, 1000);
+    return () => clearInterval(z);
+  }, [ses, yaziAc, hepsiniAc]);
+  const kaydedici = useAudioRecorder({ ...RecordingPresets.HIGH_QUALITY, isMeteringEnabled: true });
+  const kayitAsama = useRef<'bos' | 'hazirlaniyor' | 'kayitta'>('bos');
+  const [kayitSure, setKayitSure] = useState(0);
+  const [alanBoy, setAlanBoy] = useState(500);
+  const buyut = useRef(new Animated.Value(0)).current;   // 0: kafa üstte, 1: ortada büyük (dinliyor)
+
+  const isle = useCallback((o: any) => {
+    const c = cevap.current;
+    switch (o.tip) {
+      case 'durum': setDurum(o.durum); break;
+      case 'kota': setKota({ haftalik: o.haftalik, sifirlanma: o.sifirlanma }); break;
+      case 'sessiz': setSessiz(!!o.acik); break;
+      case 'kullanici':
+        setSecenekler([]);
+        // yeni tur başladı (ör. sıradaki mesaj): önceki cevabın telefonda hâlâ çalan sesi sussun
+        if (ses.aktifMi) ses.sustur();
+        hepsiniAc();
+        setMesajlar((m) => [...m, { id: yeniId(), tur: 'ben', metin: o.metin ?? '', zaman: Date.now() }]);
+        cevap.current = yeniTutucu(); break;
+      case 'cevap': {
+        const tam: string = o.metin ?? '';
+        c.son = tam;
+        // senkron değilse (Mac'ten konuşuyor / iPhone sesi) eskisi gibi hemen göster
+        if (!o.senkron) c.goster = tam.length;
+        yaziAc(c);
+        break;
+      }
+      case 'bilgi':
+        c.goster = c.son.length; yaziAc(c);
+        if (o.metin) setMesajlar((m) => [...m, { id: yeniId(), tur: 'bilgi', metin: o.metin }]);
+        c.id = null; c.ofset = c.goster = c.son.length; break;
+      case 'bitti':
+        if (c.goster < c.son.length) bekleyenler.current.push(c);
+        cevap.current = yeniTutucu(); break;
+      case 'seviye': seviye.current = Number(o.deger) || 0; break;
+      case 'ortam':
+        setOrtam(o.metin ?? ''); clearTimeout(ortamZaman.current);
+        ortamZaman.current = setTimeout(() => setOrtam(''), 5000); break;
+      case 'medya':
+        c.goster = c.son.length; yaziAc(c);
+        if (o.oge) {
+          setMesajlar((m) => [...m, { id: yeniId(), tur: 'medya', metin: `📎 ${o.oge.ad}`, medya: o.oge, zaman: Date.now() }]);
+          setMedyalar((l) => (l ? [o.oge, ...l.filter((x) => x.id !== o.oge.id)] : l));
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        }
+        c.id = null; c.ofset = c.goster = c.son.length; break;
+      case 'medya_listesi': setMedyalar(o.liste ?? []); break;
+      case 'baglanti':
+        c.goster = c.son.length; yaziAc(c);
+        if (o.oge) {
+          setMesajlar((m) => [...m, { id: yeniId(), tur: 'baglanti', metin: o.oge.metin ?? '', baglanti: o.oge, zaman: Date.now() }]);
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        }
+        c.id = null; c.ofset = c.goster = c.son.length; break;
+      case 'ortam_yorum': setMesajlar((m) => [...m, { id: yeniId(), tur: 'o', metin: o.metin ?? '', zaman: Date.now() }]); break;
+      case 'ozet': setMesajlar((m) => [...m, { id: yeniId(), tur: 'o', metin: `📋 ${o.baslik}: ${o.metin}`, zaman: Date.now() }]); break;
+      case 'hata': setMesajlar((m) => [...m, { id: yeniId(), tur: 'hata', metin: o.metin ?? '' }]); break;
+      case 'gecmis':
+        setMesajlar((o.mesajlar ?? []).map((x: any) => ({ id: yeniId(), tur: x.tur, metin: x.metin, medya: x.medya, baglanti: x.baglanti,
+          zaman: x.zaman ? x.zaman * 1000 : undefined })));
+        // başka sohbete geçildi: önceki sohbetin yarım cevabı yeni sohbete düşmesin
+        bekleyenler.current = []; cevap.current = yeniTutucu();
+        // arka planda sürüp öne alınan sohbet: akış, zaten listede olan kısmın sonrasından devam eder
+        if (o.ofset) { cevap.current.ofset = cevap.current.goster = Number(o.ofset) || 0; }
+        break;
+      case 'ajanlar': setAjanlar(o.adlar ?? []); break;
+      case 'secenekler': setSecenekler(Array.isArray(o.secenekler) ? o.secenekler : []); break;
+      case 'sira': setSira(Array.isArray(o.liste) ? o.liste : []); break;
+      case 'ses': if (o.veri) ses.ekle(o.veri, o.bicim, o.metinler, o.sure); break;
+      case 'konus': if (o.metin) ses.konus(o.metin); break;
+      case 'okuma_bitti': setOkunanId((x) => (x === o.id ? null : x)); break;
+      case 'notlar': setNotBasliklar(Array.isArray(o.basliklar) ? o.basliklar : []); break;
+      case 'ajan_listesi': setAjanListesi(o.liste ?? []); setArsivdekiler(o.arsivdekiler ?? []); break;
+      case 'ekran_kare': case 'ekran_bilgi': case 'ekran_odak': case 'ekran_durum': case 'ekran_hata':
+        ekranDinleyici.current?.(o); break;
+      case 'ajan_olaylari':
+        if (o.id !== acikAjanRef.current) break;
+        if (o.ilk) setAjanOlaylari(o.olaylar ?? []);
+        else if (o.olaylar?.length) setAjanOlaylari((l) => [...l, ...o.olaylar]);
+        ajanOfset.current = o.ofset ?? ajanOfset.current;
+        setAjanAktif(!!o.aktif);
+        break;
+    }
+  }, [ses, yaziAc, hepsiniAc]);
+
+  // bağlantı + otomatik yeniden bağlanma
+  useEffect(() => {
+    let kapandi = false;
+    let zamanlayici: ReturnType<typeof setTimeout> | undefined;
+    const baglan = () => {
+      setDurum('baglaniyor');
+      const w = new WebSocket(adres);
+      ws.current = w;
+      w.onmessage = (e) => { try { isle(JSON.parse(String(e.data))); } catch {} };
+      w.onopen = () => {
+        w.send(JSON.stringify({ tip: 'uygulama_durumu', onde: AppState.currentState === 'active' }));
+        w.send(JSON.stringify({ tip: 'yetenek', wav: true, iphone_sesi: true }));   // sesi iPhone'un kendisi okusun
+        pushTokenAl().then((t) => { if (t && w.readyState === WebSocket.OPEN) w.send(JSON.stringify({ tip: 'push_kayit', token: t })); });
+        w.send(JSON.stringify({ tip: 'notlar' }));
+      };
+      w.onclose = (e) => {
+        if (kapandi) return;
+        setDurum('kopuk'); setOkunanId(null);
+        if (e.code === 4401) { Alert.alert('Jeton hatalı', 'Bağlantı kodunu yeniden gir.'); cikis(); return; }
+        zamanlayici = setTimeout(baglan, 3000);
+      };
+      w.onerror = () => {};
+    };
+    baglan();
+    return () => { kapandi = true; clearTimeout(zamanlayici); ws.current?.close(); };
+  }, [adres, isle, cikis]);
+
+  useEffect(() => {
+    // ön planda oturumu aktif tut: oynatıcı çalmasa da ses tuşları medya sesine bağlanır
+    setAudioModeAsync(SES_AYARI).then(() => setIsAudioActiveAsync(true)).catch(() => {});
+    rozetiSil();
+    const d = AppState.addEventListener('change', (st) => {
+      const onde = st === 'active';
+      // ön plandan ayrılırken (inactive) hemen arka plan ses moduna geç: konuşma kesilmesin
+      setAudioModeAsync(onde ? SES_AYARI : ARKA_PLAN_SES)
+        .then(() => (onde ? setIsAudioActiveAsync(true) : undefined)).catch(() => {});
+      if (onde) rozetiSil();
+      if (st !== 'inactive' && ws.current?.readyState === WebSocket.OPEN)
+        ws.current.send(JSON.stringify({ tip: 'uygulama_durumu', onde }));
+    });
+    const a = Keyboard.addListener('keyboardWillShow', () => setKlavye(true));
+    const k = Keyboard.addListener('keyboardWillHide', () => setKlavye(false));
+    return () => { a.remove(); k.remove(); d.remove(); };
+  }, []);
+
+  const gonder = (m: object) => {
+    if (ws.current?.readyState === WebSocket.OPEN) ws.current.send(JSON.stringify(m));
+  };
+  const mesgul = ['dinliyor', 'yaziya_ceviriyor', 'dusunuyor', 'konusuyor'].includes(durum) || sesCaliyor;
+
+  const ekYukleniyor = ekler.some((e) => !e.oge && !e.hata);
+  const hazirEkler = ekler.filter((e) => e.oge);
+  const yaziGonder = () => {
+    const t = yazi.trim();
+    if ((!t && !hazirEkler.length) || ekYukleniyor) return;
+    // meşgulken mesaj serviste sıraya girer: o an okunan cevabı kesme (yeni tur başlayınca 'kullanici' ile susar)
+    if (!mesgul) ses.sustur();
+    gonder({ tip: 'yaz', metin: t, ekler: hazirEkler.map((e) => e.oge!.id), kaynak: 'telefon' });
+    setYazi(''); setEkler([]);
+  };
+
+  // ---- dosya ekleme: galeri / kamera / dosyalar → Mac'e yükle ----
+  const yukle = async (uri: string, ad: string, tur: string) => {
+    const anahtar = yeniId();
+    setEkler((l) => [...l, { anahtar, uri, ad, tur, yuzde: 0 }]);
+    const guncelle = (d: Partial<Ek>) => setEkler((l) => l.map((e) => (e.anahtar === anahtar ? { ...e, ...d } : e)));
+    try {
+      const url = medyaAdresi(adres, 'yukle').replace('/medya/yukle?', `/medya/yukle?ad=${encodeURIComponent(ad)}&`);
+      const r = await new File(uri).upload(url, {
+        httpMethod: 'POST', headers: { 'Content-Type': 'application/octet-stream' },
+        onProgress: (p: any) => { if (p?.totalBytes) guncelle({ yuzde: p.bytesSent / p.totalBytes }); },
+      } as any);
+      if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
+      guncelle({ oge: JSON.parse(r.body).oge, yuzde: 1 });
+    } catch (e: any) {
+      guncelle({ hata: true });
+      Alert.alert('Yüklenemedi', `${ad}: ${String(e?.message ?? e)}`);
+    }
+  };
+  const ekSec = () => {
+    Keyboard.dismiss();
+    ActionSheetIOS.showActionSheetWithOptions(
+      { options: ['Vazgeç', 'Fotoğraf / Video', 'Kamera', 'Dosya'], cancelButtonIndex: 0 },
+      async (i) => {
+        try {
+          if (i === 1 || i === 2) {
+            if (i === 2) {
+              const izin = await ImagePicker.requestCameraPermissionsAsync();
+              if (!izin.granted) { Alert.alert('Kamera izni yok', "Ayarlar > Paşam'dan kamerayı aç."); return; }
+            }
+            const secim: ImagePicker.ImagePickerOptions = { mediaTypes: ['images', 'videos'], quality: 0.9 };
+            const r = i === 1
+              ? await ImagePicker.launchImageLibraryAsync({ ...secim, allowsMultipleSelection: true, selectionLimit: 10 })
+              : await ImagePicker.launchCameraAsync(secim);
+            if (r.canceled) return;
+            for (const a of r.assets) {
+              const tur = a.type === 'video' ? 'video' : 'resim';
+              const ad = a.fileName || `${tur === 'video' ? 'video' : 'foto'}-${Date.now()}.${tur === 'video' ? 'mov' : 'jpg'}`;
+              yukle(a.uri, ad, tur);
+            }
+          } else if (i === 3) {
+            const r = await DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true });
+            if (r.canceled) return;
+            for (const a of r.assets) yukle(a.uri, a.name, (a.mimeType ?? '').startsWith('image/') ? 'resim' : 'dosya');
+          }
+        } catch (e: any) { Alert.alert('Olmadı', String(e?.message ?? e)); }
+      });
+  };
+
+  // bir kere bas: dinlemeye başla; bir daha bas: bitir ve gönder; ✕: vazgeç (gönderme)
+  const kayitBasla = async () => {
+    if (kayitAsama.current !== 'bos') return;
+    kayitAsama.current = 'hazirlaniyor';
+    dokunma.current?.sustur();
+    try {
+      const izin = await AudioModule.requestRecordingPermissionsAsync();
+      if (!izin.granted) {
+        kayitAsama.current = 'bos';
+        Alert.alert('Mikrofon izni yok', "Ayarlar > Paşam'dan mikrofonu aç."); return;
+      }
+      Keyboard.dismiss();
+      ses.sustur();
+      await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: true, shouldPlayInBackground: false });
+      await kaydedici.prepareToRecordAsync();
+      kaydedici.record();
+      kayitAsama.current = 'kayitta';
+      setKayitta(true); setKayitSure(0);
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    } catch (e: any) {
+      kayitAsama.current = 'bos'; setKayitta(false);
+      await setAudioModeAsync(SES_AYARI).catch(() => {});
+      Alert.alert('Kayıt başlamadı', String(e?.message ?? e));
+    }
+  };
+  const kayitDurdur = async (gonderilsin: boolean) => {
+    if (kayitAsama.current !== 'kayitta') return;
+    kayitAsama.current = 'hazirlaniyor';
+    setKayitta(false); seviye.current = 0;
+    try { await kaydedici.stop(); } catch {}
+    // kayıttan sonra ses hoparlörden (ahizeden değil) çalsın; sessiz anahtarına yine uysun
+    await setAudioModeAsync(SES_AYARI).catch(() => {});
+    kayitAsama.current = 'bos';
+    Haptics.impactAsync(gonderilsin ? Haptics.ImpactFeedbackStyle.Light : Haptics.ImpactFeedbackStyle.Rigid);
+    const uri = kaydedici.uri;
+    if (!uri) return;
+    const f = new File(uri);
+    if (gonderilsin) {
+      const veri = await f.base64();
+      gonder({ tip: 'ses_kaydi', veri, bicim: 'm4a', kaynak: 'telefon' });
+    }
+    try { f.delete(); } catch {}
+  };
+
+  // Kilit ekranı / Denetim Merkezi kontrolü ("Paşam'a sor") uygulamayı com.ornek.pasam://dinle ile açar:
+  // açılınca hemen dinlemeye başla
+  const kayitBaslaRef = useRef(kayitBasla);
+  kayitBaslaRef.current = kayitBasla;
+  useEffect(() => {
+    const ac = (url?: string | null) => {
+      if (!url || !/:\/\/dinle\b/.test(url)) return;
+      setAnaMenu(false); setNotTek(false); setMacTek(false);
+      setEkran('sohbet');
+      setTimeout(() => { if (AppState.currentState === 'active') kayitBaslaRef.current(); }, 700);
+    };
+    Linking.getInitialURL().then(ac).catch(() => {});
+    const d = Linking.addEventListener('url', (ev) => ac(ev.url));
+    return () => d.remove();
+  }, []);
+
+  // kayıt sürerken: ses seviyesi kafaya (ağız/gözler seninle oynar), süre sayacı
+  useEffect(() => {
+    if (!kayitta) return;
+    const bas = Date.now();
+    const z = setInterval(() => {
+      try {
+        const db = kaydedici.getStatus().metering ?? -160;
+        seviye.current = Math.max(0, Math.min(1, (db + 50) / 45));
+      } catch {}
+      setKayitSure(Math.floor((Date.now() - bas) / 1000));
+    }, 80);
+    return () => clearInterval(z);
+  }, [kayitta, kaydedici]);
+
+  // dinlerken kafa ortaya gelip büyür; bitince yerine döner
+  useEffect(() => {
+    Animated.spring(buyut, { toValue: kayitta ? 1 : 0, useNativeDriver: true, friction: 7, tension: 60 }).start();
+  }, [kayitta, buyut]);
+
+  // Bildirime dokunup açınca: bildirimin metnini mevcut 'sesli oku' yoluyla oku. Metin sohbetteki bir Paşam
+  // mesajına aitse o mesaj (tamamı) okunur ve yanındaki düğme ⏹ olur. Bağlantı/Paşam hazır olana kadar bekler.
+  const [bildirimSayac, setBildirimSayac] = useState(0);
+  useEffect(() => bildirimDokunusu((metin) => {
+    bildirimOku.current = { metin, zaman: Date.now() };
+    setAnaMenu(false); setNotTek(false); setMacTek(false);
+    setEkran('sohbet');
+    setBildirimSayac((x) => x + 1);
+  }), []);
+  useEffect(() => {
+    const b = bildirimOku.current;
+    if (!b) return;
+    if (Date.now() - b.zaman > 90000) { bildirimOku.current = null; return; }
+    if (ws.current?.readyState !== WebSocket.OPEN || !['bekliyor', 'konusuyor'].includes(durum)) return;
+    bildirimOku.current = null;
+    const bas = b.metin.slice(0, 60);
+    const m = [...mesajlar].reverse().find((x) => (x.tur === 'o' || x.tur === 'medya' || x.tur === 'baglanti') && x.metin
+      && (x.metin.startsWith(bas) || b.metin.startsWith(x.metin.slice(0, 60))));
+    ses.sustur();
+    const id = m?.id ?? `bildirim-${Date.now()}`;
+    setOkunanId(id);
+    gonder({ tip: 'sesli_oku', metin: m && m.tur === 'o' ? m.metin : b.metin, id });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [durum, mesajlar, bildirimSayac]);
+
+  // ajanlar listesi açıkken 5 sn'de bir, bir ajan açıkken (çalışıyorsa) 2 sn'de bir tazele
+  useEffect(() => {
+    if (ekran !== 'ajanlar') return;
+    gonder({ tip: 'ajan_listesi' });
+    const z = setInterval(() => gonder({ tip: 'ajan_listesi' }), 5000);
+    return () => clearInterval(z);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ekran]);
+  useEffect(() => {
+    if (ekran !== 'ajan' || !acikAjan || !ajanAktif) return;
+    const z = setInterval(() => {
+      if (ajanOfset.current > 0) gonder({ tip: 'ajan_izle', id: acikAjan, ofset: ajanOfset.current });
+    }, 2000);
+    return () => clearInterval(z);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ekran, acikAjan, ajanAktif]);
+  const ajanAc = (id: string) => {
+    acikAjanRef.current = id; ajanOfset.current = 0;
+    setAcikAjan(id); setAjanOlaylari([]); setAjanAktif(false);
+    gonder({ tip: 'ajan_izle', id, ofset: 0 });
+    setEkran('ajan');
+  };
+  const ajanlariAc = () => { Keyboard.dismiss(); setEkran('ajanlar'); };
+
+  const iptal = () => { ses.sustur(); setOkunanId(null); gonder({ tip: 'iptal' }); };
+  // Paşam cevabı sesli okurken son cevabın hoparlörü durdur düğmesi olur (yalnız sesi keser, işi iptal etmez)
+  const canliId = sesCaliyor && !okunanId ? [...mesajlar].reverse().find((x) => x.tur === 'o')?.id ?? null : null;
+  const sesliOku = (item: Mesaj) => {
+    Haptics.selectionAsync().catch(() => {});
+    ses.sustur();
+    if (canliId === item.id) { gonder({ tip: 'sesli_oku_dur' }); return; }
+    if (okunanId === item.id) { setOkunanId(null); gonder({ tip: 'sesli_oku_dur' }); return; }
+    setOkunanId(item.id);
+    gonder({ tip: 'sesli_oku', metin: item.metin, id: item.id });
+  };
+
+  const balon = ({ item }: { item: Mesaj }) => {
+    const saat = saatYazi(item.zaman);
+    if (item.tur === 'ben')
+      return (
+        <View style={s.benSatir}>
+          <Text selectable style={[s.balon, s.benBalon]}>{item.metin}</Text>
+          {!!saat && <Text style={[s.saat, { textAlign: 'right' }]}>{saat}</Text>}
+        </View>
+      );
+    if (item.tur === 'o')
+      return (
+        <View style={s.oSatir}>
+          <View style={{ flexShrink: 1 }}>
+            <Text selectable style={[s.balon, s.oBalon]}>{item.metin}</Text>
+            {!!saat && <Text style={s.saat}>{saat}</Text>}
+          </View>
+          <Pressable onPress={() => sesliOku(item)} hitSlop={10} style={s.okuDugme}
+            accessibilityLabel={okunanId === item.id || canliId === item.id ? 'Okumayı durdur' : 'Sesli oku'}>
+            <Text style={s.okuSimge}>{okunanId === item.id || canliId === item.id ? '⏹' : '🔊'}</Text>
+          </Pressable>
+        </View>
+      );
+    if (item.tur === 'medya' && item.medya)
+      return (
+        <View style={item.medya.kimden === 'ben' ? s.benSatir : { alignItems: 'flex-start', paddingRight: 48 }}>
+          <MedyaBalon oge={item.medya} ws={adres} ac={setAcikMedya} />
+          {!!saat && <Text style={s.saat}>{saat}</Text>}
+        </View>
+      );
+    if (item.tur === 'baglanti' && item.baglanti) {
+      const b = item.baglanti;
+      return (
+        <View style={{ alignItems: 'flex-start', paddingRight: 48 }}>
+          <View style={s.waKart}>
+            <Text style={s.waBaslik}>💬 WhatsApp taslağı · {b.kisi || 'kişiyi sen seç'}</Text>
+            {!!b.numara && <Text style={s.waNumara}>+{b.numara}</Text>}
+            <Text selectable style={s.waMetin}>{b.metin}</Text>
+            {!!b.not && <Text style={s.waNot}>{b.not}</Text>}
+            <Pressable style={({ pressed }) => [s.waDugme, pressed && { opacity: 0.7 }]} accessibilityLabel="WhatsApp'ta aç"
+              onPress={() => { Haptics.selectionAsync().catch(() => {}); Linking.openURL(b.url).catch((e) => Alert.alert('Açılamadı', String(e?.message ?? e))); }}>
+              <Text style={s.waDugmeYazi}>WhatsApp'ta aç</Text>
+            </Pressable>
+            <Text style={s.waNot}>Otomatik gönderilmez; WhatsApp'ta kendin gönder.</Text>
+          </View>
+          {!!saat && <Text style={s.saat}>{saat}</Text>}
+        </View>
+      );
+    }
+    if (item.tur === 'hata') return <Text selectable style={s.hata}>{item.metin}</Text>;
+    return <Text style={s.bilgi}>· {item.metin}</Text>;
+  };
+
+  // ajan yönetimi: ad verilen ajan otomatik arşive girmez; silme kalıcı değil (kayıt arşive, çıktı Çöp Kutusu'na)
+  const ajanAdlandir = (item: AjanOzet) => {
+    Alert.prompt('Ajanı adlandır', 'Adı verilen ajan otomatik arşive alınmaz. Paşam bu adla sürdürebilir.', [
+      { text: 'Vazgeç', style: 'cancel' },
+      { text: 'Kaydet', onPress: (ad?: string) => {
+        const t = (ad ?? '').trim();
+        if (!t) return;
+        setAjanListesi((l) => l?.map((x) => (x.id === item.id ? { ...x, ad: t, ad_verildi: true } : x)) ?? l);
+        gonder({ tip: 'ajan_adlandir', id: item.id, ad: t });
+      } },
+    ], 'plain-text', item.ad);
+  };
+  const ajanSil = (item: AjanOzet) => {
+    setAjanListesi((l) => l?.filter((x) => x.id !== item.id) ?? l);
+    setArsivdekiler((l) => l.filter((x) => x.id !== item.id));
+    gonder({ tip: 'ajan_sil', id: item.id }); setSilinecek(null);
+  };
+  const ajanArsiv = (item: AjanOzet, arsiv: boolean) => gonder({ tip: 'ajan_arsiv', id: item.id, arsiv });
+  const goster: Ekran = ekran;
+  const sekme = (e: Ekran) => {
+    setEkran((x) => (x === e ? 'sohbet' : e));
+    if (e === 'medya') gonder({ tip: 'medya_listesi' });
+    if (e === 'notlar') { Keyboard.dismiss(); gonder({ tip: 'notlar' }); }
+  };
+  const tersMesajlar = mesajlar.slice().reverse();
+  const ajanSatiri = (item: AjanOzet) => {
+    const ozet = item.ozet || item.konu || '';
+    return (
+      <View style={[s.sohbetSatir, item.aktif && s.ajanAktifSatir]}>
+        <Pressable style={({ pressed }) => [{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 }, pressed && { opacity: 0.6 }]}
+          onPress={() => ajanAc(item.id)} onLongPress={() => ajanAdlandir(item)} delayLongPress={400}>
+          {item.aktif ? <YanipSonen /> : <View style={[s.ajanIsik, { backgroundColor: '#555' }]} />}
+          <View style={{ flex: 1 }}>
+            <Text style={[s.sohbetAd, item.ad_verildi && { fontWeight: '700' }]} numberOfLines={1}>{item.ad_verildi ? '📌 ' : ''}{item.ad}</Text>
+            <Text style={[s.sohbetAlt, item.aktif && { color: '#86efac' }]} numberOfLines={1}>
+              {item.aktif ? 'Çalışıyor' : 'Bitti'} · {onceYazi(item.son)}{item.klasor && item.klasor !== item.ad ? ` · ${item.klasor}` : ''}{(item.calisma ?? 1) > 1 ? ` · ${item.calisma} görev` : ''}
+            </Text>
+            {!!ozet && <Text style={s.sohbetAlt} numberOfLines={2}>{ozet}</Text>}
+          </View>
+        </Pressable>
+        {silinecek === item.id ? (
+          <View style={{ flexDirection: 'row', gap: 12 }}>
+            <Pressable onPress={() => ajanSil(item)} hitSlop={8}><Text style={{ color: '#ef4444', fontWeight: '700' }}>Sil</Text></Pressable>
+            <Pressable onPress={() => setSilinecek(null)} hitSlop={8}><Text style={{ color: '#aaa' }}>Vazgeç</Text></Pressable>
+          </View>
+        ) : (
+          <View style={{ flexDirection: 'row', gap: 14 }}>
+            {item.arsiv && (
+              <Pressable onPress={() => ajanArsiv(item, false)} hitSlop={10} accessibilityLabel="Arşivden geri getir">
+                <Text style={{ color: '#888', fontSize: 16 }}>↩︎</Text>
+              </Pressable>
+            )}
+            <Pressable onPress={() => ajanAdlandir(item)} hitSlop={10} accessibilityLabel="Ajanı adlandır">
+              <Text style={{ color: '#888', fontSize: 16 }}>✏️</Text>
+            </Pressable>
+            {!item.aktif && (
+              <Pressable onPress={() => setSilinecek(item.id)} hitSlop={10} accessibilityLabel="Ajanı sil">
+                <Text style={{ color: '#888', fontSize: 16 }}>🗑</Text>
+              </Pressable>
+            )}
+          </View>
+        )}
+      </View>
+    );
+  };
+
+  // ---- ana menü ----
+  const pasamAc = () => {
+    Haptics.selectionAsync().catch(() => {});
+    setNotTek(false); setAnaMenu(false); setEkran('sohbet');
+  };
+  const notDefteriAc = () => {
+    Haptics.selectionAsync().catch(() => {});
+    Keyboard.dismiss();
+    setNotTek(true); setAnaMenu(false);
+    gonder({ tip: 'notlar' });
+  };
+  const macEkraniAc = () => {
+    Haptics.selectionAsync().catch(() => {});
+    Keyboard.dismiss();
+    setMacTek(true); setNotTek(false); setAnaMenu(false);
+  };
+  const menuyeDon = () => {
+    Keyboard.dismiss();
+    if (kayitAsama.current === 'kayitta') kayitDurdur(false);
+    setAnaMenu(true); setNotTek(false); setMacTek(false); setEkran('sohbet');
+  };
+
+  if (anaMenu)
+    return (
+      <View style={s.menu}>
+        <Pressable style={({ pressed }) => [s.menuDugme, pressed && { opacity: 0.7 }]} onPress={notDefteriAc}
+          accessibilityLabel="Not defteri">
+          <NotSimge renk="#ffb27a" boy={66} />
+          <Text style={s.menuYazi}>Not defteri</Text>
+          <Text style={s.menuAlt}>{notBasliklar ? `${notBasliklar.length} başlık` : ' '}</Text>
+        </Pressable>
+        <Pressable style={({ pressed }) => [s.menuDugme, pressed && { opacity: 0.7 }]} onPress={pasamAc}
+          accessibilityLabel="Paşam">
+          <View pointerEvents="none"><Kafa durum={durum} seviye={seviye} caliyor={sesCaliyor} boy={104} /></View>
+          <Text style={s.menuYazi}>Paşam</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <View style={[s.nokta, { backgroundColor: DURUM_RENGI[durum] ?? '#888' }]} />
+            <Text style={s.menuAlt}>{DURUM_YAZISI[durum] ?? durum}</Text>
+          </View>
+        </Pressable>
+        <Pressable style={({ pressed }) => [s.menuDugme, pressed && { opacity: 0.7 }]} onPress={macEkraniAc}
+          accessibilityLabel="Mac Ekranı">
+          <MacEkraniSimge renk="#7dd3fc" boy={72} />
+          <Text style={s.menuYazi}>Mac Ekranı</Text>
+          <Text style={s.menuAlt}>Mac'i telefondan yönet</Text>
+        </Pressable>
+        <CanliAyar />
+      </View>
+    );
+
+  if (macTek)
+    return (
+      <MacEkrani gonder={gonder} dinleyici={ekranDinleyici} bagli={!['kopuk', 'baglaniyor'].includes(durum)} geri={menuyeDon} />
+    );
+
+  if (notTek)
+    return (
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View style={s.ust}>
+          <Pressable onPress={menuyeDon} hitSlop={12} accessibilityLabel="Ana menüye dön"><Text style={s.geri}>‹</Text></Pressable>
+          <Text style={s.ad}>Not defteri</Text>
+        </View>
+        <NotDefteri adres={adres} basliklar={notBasliklar} gonder={gonder} medyaAc={setAcikMedya}
+          susturt={() => ses.sustur()} sesAyari={SES_AYARI} />
+        <Goruntuleyici oge={acikMedya} ws={adres} kapat={() => setAcikMedya(null)} />
+      </KeyboardAvoidingView>
+    );
+
+  return (
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <View style={s.ust}>
+        <Pressable onPress={menuyeDon} hitSlop={10} accessibilityLabel="Ana menüye dön" style={{ marginRight: -2 }}>
+          <Text style={s.geri}>‹</Text>
+        </Pressable>
+        <View style={[s.nokta, { backgroundColor: DURUM_RENGI[durum] ?? '#888' }]} />
+        <Text style={s.ad}>Paşam</Text>
+        {kota && (
+          <Pressable hitSlop={8} onPress={() => Alert.alert(`Haftalık kullanım %${kota.haftalik}`,
+            kota.sifirlanma ? `Sıfırlanma: ${new Date(kota.sifirlanma * 1000).toLocaleString('tr-TR',
+              { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}` : undefined)}>
+            <View style={[s.kota, { borderColor: kotaRengi(kota.haftalik) }]}>
+              <Text style={[s.kotaYazi, { color: kotaRengi(kota.haftalik) }]}>%{kota.haftalik}</Text>
+            </View>
+          </Pressable>
+        )}
+        <View style={{ flex: 1, minWidth: 4 }} />
+        <Pressable onPress={() => { Keyboard.dismiss(); setEkran((x) => (x === 'ajanlar' || x === 'ajan' ? 'sohbet' : 'ajanlar')); }}
+          hitSlop={8} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}
+          accessibilityLabel={ajanlar.length ? `Ajanlar, ${ajanlar.length} çalışıyor` : 'Ajanlar'}>
+          {ajanlar.length > 0 && <YanipSonen />}
+          <Text style={[s.ustDugme, (goster === 'ajanlar' || goster === 'ajan') && s.ustSecili]}>Ajanlar</Text>
+        </Pressable>
+        <Pressable hitSlop={8} style={{ marginLeft: 4 }}
+          accessibilityLabel={sessiz ? 'Sessiz kip açık, sesi aç' : 'Sessize al'}
+          onPress={() => {
+            const yeni = !sessiz;
+            setSessiz(yeni);
+            if (yeni) ses.sustur();
+            Haptics.selectionAsync();
+            if (ws.current?.readyState === WebSocket.OPEN) ws.current.send(JSON.stringify({ tip: 'sessiz', acik: yeni }));
+          }}>
+          <SesSimge renk={sessiz ? '#ff6b6b' : '#aaa'} sessiz={sessiz} />
+        </Pressable>
+        <Pressable onPress={() => sekme('notlar')} hitSlop={10} accessibilityLabel="Not defteri" style={{ marginLeft: 4 }}>
+          <NotSimge renk={goster === 'notlar' ? '#fff' : '#aaa'} />
+        </Pressable>
+        <Pressable onPress={() => sekme('medya')} hitSlop={10} accessibilityLabel="Medya" style={{ marginLeft: 4 }}>
+          <MedyaSimge renk={goster === 'medya' ? '#fff' : '#aaa'} />
+        </Pressable>
+        <Pressable onLongPress={() => Alert.alert('Bağlantıyı unut?', 'Bağlantı kodunu yeniden girmen gerekir.', [
+          { text: 'Vazgeç', style: 'cancel' }, { text: 'Unut', style: 'destructive', onPress: cikis }])} hitSlop={8}>
+          <Text style={s.ustDugme}>⚙︎</Text>
+        </Pressable>
+      </View>
+
+      {goster === 'ajanlar' ? (
+        <FlatList
+          data={ajanListesi ?? []}
+          keyExtractor={(x) => x.id}
+          contentContainerStyle={{ padding: 12, gap: 8 }}
+          ListHeaderComponent={
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 2 }}>
+              <Pressable onPress={() => setEkran('sohbet')} hitSlop={12}><Text style={s.geri}>‹</Text></Pressable>
+              <Text style={[s.gecmisBaslik, { marginBottom: 0 }]}>Ajanlar · en son etkin olan üstte</Text>
+            </View>
+          }
+          ListEmptyComponent={ajanListesi === null ? <ActivityIndicator color="#888" style={{ marginTop: 30 }} />
+            : <Text style={s.bos}>Henüz ajan yok.</Text>}
+          ListFooterComponent={arsivdekiler.length ? (
+            <View style={{ gap: 8, marginTop: 8 }}>
+              <Pressable onPress={() => setArsivAcik((x) => !x)} hitSlop={8}>
+                <Text style={s.gecmisBaslik}>{arsivAcik ? '▾' : '▸'} Arşiv ({arsivdekiler.length}) · 3 günden eski, adsız ajanlar</Text>
+              </Pressable>
+              {arsivAcik && arsivdekiler.map((item) => <View key={item.id}>{ajanSatiri(item)}</View>)}
+            </View>
+          ) : undefined}
+          renderItem={({ item }) => ajanSatiri(item)}
+        />
+      ) : goster === 'ajan' ? (() => {
+        const a = ajanListesi?.find((x) => x.id === acikAjan);
+        return (
+          <View style={{ flex: 1 }}>
+            <View style={s.ajanBaslik}>
+              <Pressable onPress={() => setEkran('ajanlar')} hitSlop={12}><Text style={s.geri}>‹</Text></Pressable>
+              <View style={{ flex: 1 }}>
+                <Text style={s.sohbetAd} numberOfLines={1}>{a?.ad ?? 'Ajan'}</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
+                  {ajanAktif ? <YanipSonen /> : null}
+                  <Text style={[s.sohbetAlt, ajanAktif && { color: '#86efac' }]} numberOfLines={2}>
+                    {ajanAktif ? `Şu an: ${simdiYazi(ajanOlaylari)}` : `Bitti${a?.bitis ? ` · ${onceYazi(a.bitis)}` : ''}`}
+                  </Text>
+                </View>
+              </View>
+            </View>
+            <FlatList
+              inverted
+              data={ajanOlaylari.slice().reverse()}
+              keyExtractor={(_, i) => String(ajanOlaylari.length - i)}
+              contentContainerStyle={{ padding: 12, gap: 6 }}
+              ListEmptyComponent={<ActivityIndicator color="#888" style={{ marginTop: 30 }} />}
+              renderItem={({ item }) => {
+                const saat = item.zaman ? saatYazi(item.zaman * 1000) : '';
+                if (item.tur === 'ben')
+                  return (
+                    <View style={s.benSatir}>
+                      <Text selectable style={[s.balon, s.benBalon, { fontSize: 14, lineHeight: 19 }]}>{item.metin}</Text>
+                      {!!saat && <Text style={[s.saat, { textAlign: 'right' }]}>{saat}</Text>}
+                    </View>
+                  );
+                if (item.tur === 'o')
+                  return (
+                    <View style={{ alignItems: 'flex-start', paddingRight: 24 }}>
+                      <Text selectable style={[s.balon, s.oBalon, { fontSize: 14, lineHeight: 19 }]}>{item.metin}</Text>
+                      {!!saat && <Text style={s.saat}>{saat}</Text>}
+                    </View>
+                  );
+                if (item.tur === 'arac') return <Text style={s.ajanArac} numberOfLines={3}>🔧 {item.metin}</Text>;
+                if (item.tur === 'sonuc')
+                  return item.metin ? <Text style={[s.ajanSonuc, item.hata && { color: '#f87171' }]} numberOfLines={2}>↳ {item.metin}</Text> : null;
+                return <Text style={[s.bilgi, { textAlign: 'center' }]}>· {item.metin} ·</Text>;
+              }}
+            />
+          </View>
+        );
+      })() : goster === 'notlar' ? (
+        <NotDefteri adres={adres} basliklar={notBasliklar} gonder={gonder} medyaAc={setAcikMedya}
+          susturt={() => ses.sustur()} sesAyari={SES_AYARI} />
+      ) : goster === 'medya' ? (
+        <MedyaArsivi liste={medyalar} ws={adres} ac={setAcikMedya} sil={(id) => gonder({ tip: 'medya_sil', id })} />
+      ) : (
+        <View style={{ flex: 1 }} onLayout={(e) => setAlanBoy(e.nativeEvent.layout.height)}>
+          {mesajlar.length === 0 && !sira.length ? (
+            <Text style={[s.bos, { marginTop: klavye ? 40 : 170 }]}>Ne var patron? Yaz ya da mikrofona bas.</Text>
+          ) : (
+            // ters liste: sohbet açılınca doğrudan en son mesaj görünür (yukarıdan aşağı kaydırma yok)
+            <FlatList
+              ref={liste}
+              inverted
+              data={tersMesajlar}
+              keyExtractor={(x) => x.id}
+              renderItem={balon}
+              extraData={`${okunanId}|${canliId}`}
+              contentContainerStyle={{ padding: 12, gap: 8 }}
+              // ters listede başlık en altta: sırada bekleyen mesajlar son mesajın altında soluk balon olarak
+              ListHeaderComponent={sira.length ? (
+                <View style={{ gap: 8, marginTop: 8 }}>
+                  {sira.map((x) => (
+                    <View key={x.id}>
+                      <View style={[s.siraSatir, { paddingLeft: 48 }]}>
+                        <Pressable style={s.siraSil} hitSlop={8} accessibilityLabel="Sıradan çıkar"
+                          onPress={() => { Haptics.selectionAsync(); setSira((l) => l.filter((y) => y.id !== x.id)); gonder({ tip: 'sira_iptal', id: x.id }); }}>
+                          <Text style={{ color: '#fff', fontSize: 12, fontWeight: '700' }}>✕</Text>
+                        </Pressable>
+                        <Text style={[s.balon, s.benBalon, s.siraBalon, { flexShrink: 1 }]}>{x.metin}</Text>
+                      </View>
+                      <Text style={s.siraEtiket}>⏳ sırada{x.kaynak && x.kaynak !== 'telefon' ? ` · ${x.kaynak === 'mac' ? "Mac'ten" : x.kaynak === 'carplay' ? "CarPlay'den" : x.kaynak}` : ''}</Text>
+                    </View>
+                  ))}
+                </View>
+              ) : undefined}
+              ListFooterComponent={<View style={{ height: klavye ? 0 : 120 }} />}
+              keyboardDismissMode="interactive"
+            />
+          )}
+          {/* dinlerken arka plan kararır, kafa öne çıkar */}
+          <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, s.karartma, { opacity: buyut.interpolate({ inputRange: [0, 1], outputRange: [0, 0.8] }) }]} />
+          {(!klavye || kayitta) && (
+            // kafa havada yüzer: arkasında bant yok, mesajlar altından kayar
+            <Animated.View style={[s.kafaAlan, { transform: [
+              { translateY: buyut.interpolate({ inputRange: [0, 1], outputRange: [0, Math.max(0, alanBoy / 2 - 150)] }) },
+              { scale: buyut.interpolate({ inputRange: [0, 1], outputRange: [1, 2.1] }) },
+            ] }]} pointerEvents="box-none">
+              <Kafa durum={kayitta ? 'dinliyor' : durum} seviye={seviye} caliyor={(sesCaliyor || dokunmaCaliyor) && !kayitta} boy={112}
+                onDokun={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  // eskiden servis yalnız boştayken ("bekliyor") tepki veriyordu; bağlantı yokken de yerelden söyler.
+                  // Sessiz kipte yalnız yazı; telefonun sessiz anahtarına ses oturumu (ambient) zaten uyuyor.
+                  if (!kayitta && (durum === 'bekliyor' || durum === 'kopuk')) {
+                    const t = dokunma.current?.dokun(!sessiz) ?? '';
+                    if (t) {
+                      setOrtam(t); clearTimeout(ortamZaman.current);
+                      ortamZaman.current = setTimeout(() => setOrtam(''), 5000);
+                    }
+                  }
+                  gonder({ tip: 'dokun', yerel: true });   // servis Mac'teki ortam konuşmasını keser, kendisi söylemez
+                }} />
+              {kayitta ? null : DUSUNCE[durum] ? (
+                <Text style={s.ortam} numberOfLines={2}>{DUSUNCE[durum]}</Text>
+              ) : !!ortam && <Text style={s.ortam} numberOfLines={2}>{ortam}</Text>}
+            </Animated.View>
+          )}
+          {kayitta && (
+            <View style={s.dinlemeYazi} pointerEvents="none">
+              <Text style={s.dinlemeBaslik}>Dinliyorum patron…</Text>
+              <Text style={s.dinlemeAlt}>{Math.floor(kayitSure / 60)}:{String(kayitSure % 60).padStart(2, '0')} · bitince ✓'ye bas</Text>
+            </View>
+          )}
+        </View>
+      )}
+
+      {ajanlar.length > 0 && goster !== 'ajanlar' && goster !== 'ajan' && goster !== 'notlar' && <AjanSeridi adlar={ajanlar} ac={ajanlariAc} />}
+      {goster !== 'notlar' && (<>
+
+      {ekler.length > 0 && !kayitta && (
+        <View style={s.ekSatir}>
+          {ekler.map((e) => (
+            <View key={e.anahtar} style={[s.ekCip, e.hata && { borderColor: '#ef4444' }]}>
+              {e.tur === 'resim' || e.tur === 'video'
+                ? <Image source={{ uri: e.uri }} style={s.ekResim} />
+                : <Text style={{ fontSize: 22 }}>📄</Text>}
+              {!e.oge && !e.hata && (
+                <View style={s.ekYuzde}><Text style={s.ekYuzdeYazi}>{Math.round(e.yuzde * 100)}%</Text></View>
+              )}
+              <Pressable style={s.ekSil} hitSlop={8} onPress={() => setEkler((l) => l.filter((x) => x.anahtar !== e.anahtar))}>
+                <Text style={{ color: '#fff', fontSize: 11, fontWeight: '700' }}>✕</Text>
+              </Pressable>
+            </View>
+          ))}
+        </View>
+      )}
+      {secenekler.length > 0 && !kayitta && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+          style={s.secenekSerit} contentContainerStyle={{ gap: 8, paddingHorizontal: 10 }}>
+          {secenekler.map((sec) => (
+            <Pressable key={sec} style={({ pressed }) => [s.secenek, pressed && { opacity: 0.6 }]}
+              onPress={() => { Haptics.selectionAsync(); ses.sustur(); setSecenekler([]); gonder({ tip: 'yaz', metin: sec, kaynak: 'telefon' }); }}>
+              <Text style={s.secenekYazi}>{sec}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      )}
+      <View style={s.alt}>
+        {kayitta ? (
+          <>
+            <Pressable style={[s.yuvarlak, { backgroundColor: '#2a2a2e' }]} onPress={() => kayitDurdur(false)} hitSlop={6}>
+              <Text style={s.ikon}>✕</Text>
+            </Pressable>
+            <View style={s.kayitCubuk}>
+              <View style={s.kayitNokta} />
+              <Text style={s.kayitCubukYazi}>Dinliyor · {Math.floor(kayitSure / 60)}:{String(kayitSure % 60).padStart(2, '0')}</Text>
+            </View>
+            <Pressable style={[s.yuvarlak, s.kayitBuyuk, { backgroundColor: '#22c55e' }]} onPress={() => kayitDurdur(true)} hitSlop={6}>
+              <Text style={s.ikon}>✓</Text>
+            </Pressable>
+          </>
+        ) : (
+          <>
+            <Pressable style={s.arti} onPress={ekSec} hitSlop={6}><Text style={s.artiYazi}>＋</Text></Pressable>
+            <TextInput style={s.girdi} value={yazi} onChangeText={setYazi} placeholder="Yaz bakalım…"
+              placeholderTextColor="#777" multiline onSubmitEditing={yaziGonder} />
+            {/* durdur ayrı küçük düğme: gönder/mikrofon meşgulken de çalışır (mesaj serviste sıraya girer) */}
+            {mesgul && (
+              <Pressable style={s.durdurKucuk} onPress={iptal} hitSlop={8} accessibilityLabel="Durdur">
+                <Text style={s.durdurKucukIkon}>■</Text>
+              </Pressable>
+            )}
+            {yazi.trim() || ekler.length ? (
+              <Pressable style={[s.yuvarlak, { backgroundColor: ekYukleniyor ? '#2a2a2e' : '#3b82f6' }]} onPress={yaziGonder}>
+                {ekYukleniyor ? <ActivityIndicator color="#fff" /> : <Text style={s.ikon}>↑</Text>}
+              </Pressable>
+            ) : (
+              <Pressable style={[s.yuvarlak, { backgroundColor: '#2a2a2e' }]} onPress={kayitBasla} hitSlop={6}>
+                <Text style={s.ikon}>🎙</Text>
+              </Pressable>
+            )}
+          </>
+        )}
+      </View>
+      </>)}
+      {durum === 'yaziya_ceviriyor' && <ActivityIndicator style={{ marginBottom: 6 }} color="#ffc726" />}
+      <Goruntuleyici oge={acikMedya} ws={adres} kapat={() => setAcikMedya(null)} />
+    </KeyboardAvoidingView>
+  );
+}
+
+export default function App() {
+  const [adres, setAdres] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    try { setAdres(AYAR_DOSYASI.exists ? JSON.parse(AYAR_DOSYASI.textSync()).adres ?? null : null); }
+    catch { setAdres(null); }
+  }, []);
+  const kaydet = (a: string) => { AYAR_DOSYASI.write(JSON.stringify({ adres: a })); setAdres(a); };
+  const cikis = useCallback(() => { try { AYAR_DOSYASI.delete(); } catch {} setAdres(null); }, []);
+  // Mac'teki Paşam kurulum penceresinin karekodu uygulamayı <paket kimliği>://baglan?kod=<wss://…?jeton=…> ile açar
+  useEffect(() => {
+    const ac = (url?: string | null) => {
+      const m = url?.match(/:\/\/baglan\?(?:.*&)?kod=([^&#]+)/);
+      if (!m) return;
+      let kod = m[1];
+      try { kod = decodeURIComponent(kod); } catch {}
+      const a = adresCoz(kod);
+      if (!a) { Alert.alert('Geçersiz karekod', "Mac'teki Paşam kurulum penceresindeki karekodu okut."); return; }
+      AYAR_DOSYASI.write(JSON.stringify({ adres: a }));
+      setAdres(null); setTimeout(() => setAdres(a), 50);   // açık bağlantı varsa yenisiyle baştan kur
+    };
+    Linking.getInitialURL().then(ac).catch(() => {});
+    const d = Linking.addEventListener('url', (ev) => ac(ev.url));
+    return () => d.remove();
+  }, []);
+  return (
+    <SafeAreaProvider>
+      <SafeAreaView style={s.kok} edges={['top', 'bottom']}>
+        <StatusBar style="light" />
+        {adres === undefined ? null : adres ? <Sohbet adres={adres} cikis={cikis} /> : <Kurulum kaydet={kaydet} />}
+      </SafeAreaView>
+    </SafeAreaProvider>
+  );
+}
+
+// Claude'daki gibi: yeşil < %50, turuncu %50–79, kırmızı ≥ %80
+const kotaRengi = (y: number) => (y >= 80 ? '#ff5c5c' : y >= 50 ? '#ffa23a' : '#4cd07d');
+
+const s = StyleSheet.create({
+  kota: { borderWidth: 1, borderRadius: 9, paddingHorizontal: 6, paddingVertical: 1 },
+  kotaYazi: { fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  kok: { flex: 1, backgroundColor: '#111114' },
+  ust: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#333' },
+  nokta: { width: 9, height: 9, borderRadius: 5 },
+  ad: { color: '#fff', fontSize: 17, fontWeight: '700' },
+  durum: { color: '#999', fontSize: 13 },
+  ustDugme: { color: '#aaa', fontSize: 15, marginLeft: 4 },
+  ustSecili: { color: '#fff', fontWeight: '600' },
+  kafaAlan: { position: 'absolute', top: 4, left: 0, right: 0, alignItems: 'center' },
+  ortam: { color: '#ffb27a', fontSize: 13, textAlign: 'center', paddingHorizontal: 14, paddingVertical: 5, marginHorizontal: 40,
+    fontStyle: 'italic', backgroundColor: 'rgba(17,17,20,0.85)', borderRadius: 10, overflow: 'hidden' },
+  sohbetAcik: { backgroundColor: 'rgba(74,222,128,0.12)', borderWidth: 1, borderColor: 'rgba(74,222,128,0.35)' },
+  acikNokta: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#4ade80' },
+  acikYazi: { color: '#4ade80', fontSize: 11, fontWeight: '700' },
+  benSatir: { alignItems: 'flex-end', paddingLeft: 48 },
+  saat: { color: 'rgba(255,255,255,0.38)', fontSize: 11, marginTop: 3, marginHorizontal: 6, fontVariant: ['tabular-nums'] },
+  waKart: { backgroundColor: 'rgba(37,211,102,0.10)', borderWidth: 1, borderColor: 'rgba(37,211,102,0.35)', borderRadius: 16,
+    padding: 12, gap: 6, maxWidth: '100%' },
+  waBaslik: { color: '#86efac', fontSize: 13, fontWeight: '700' },
+  waNumara: { color: '#9ca3af', fontSize: 12, fontVariant: ['tabular-nums'] },
+  waMetin: { color: '#fff', fontSize: 15, lineHeight: 21 },
+  waNot: { color: 'rgba(255,255,255,0.45)', fontSize: 11.5 },
+  waDugme: { backgroundColor: '#25d366', borderRadius: 12, paddingVertical: 11, alignItems: 'center', marginTop: 4 },
+  waDugmeYazi: { color: '#062e16', fontSize: 15, fontWeight: '800' },
+  okunmamisNokta: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#3b82f6', marginLeft: 5 },
+  yeniArti: { color: '#aaa', fontSize: 28, fontWeight: '300', lineHeight: 30, marginLeft: 4, marginTop: -3 },
+  oSatir: { flexDirection: 'row', justifyContent: 'flex-start', alignItems: 'center', paddingRight: 8 },
+  balon: { color: '#fff', fontSize: 16, lineHeight: 22, paddingHorizontal: 13, paddingVertical: 9, borderRadius: 16, overflow: 'hidden' },
+  benBalon: { backgroundColor: 'rgba(59,130,246,0.6)' },
+  oBalon: { backgroundColor: 'rgba(255,255,255,0.11)' },
+  okuDugme: { width: 46, height: 46, borderRadius: 23, marginLeft: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: '#2a2a2e' },   // gönder düğmesiyle aynı boy
+  okuSimge: { color: '#fff', fontSize: 20 },
+  bilgi: { color: 'rgba(255,255,255,0.45)', fontSize: 13 },
+  hata: { color: '#ff7366', fontSize: 14 },
+  bos: { color: '#666', fontSize: 15, textAlign: 'center', marginTop: 40 },
+  ajan: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 7, backgroundColor: 'rgba(34,197,94,0.08)' },
+  ajanIsik: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#33ff66', shadowColor: '#22c55e', shadowOpacity: 0.9, shadowRadius: 5 },
+  ajanSayi: { color: '#e5e5e5', fontSize: 13, fontWeight: '600' },
+  ajanAd: { color: '#888', fontSize: 12, flex: 1 },
+  ajanOk: { color: '#777', fontSize: 22, fontWeight: '300', marginLeft: 4 },
+  ajanAktifSatir: { backgroundColor: 'rgba(34,197,94,0.10)', borderWidth: 1, borderColor: 'rgba(34,197,94,0.3)' },
+  ajanBaslik: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#333' },
+  geri: { color: '#aaa', fontSize: 32, fontWeight: '300', lineHeight: 34 },
+  ajanArac: { color: '#a3a3a3', fontSize: 12.5, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace', paddingHorizontal: 6 },
+  ajanSonuc: { color: 'rgba(255,255,255,0.35)', fontSize: 12, paddingHorizontal: 18 },
+  secenekSerit: { flexGrow: 0, paddingVertical: 8 },
+  secenek: { paddingHorizontal: 16, paddingVertical: 9, borderRadius: 20, backgroundColor: 'rgba(59,130,246,0.45)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.35)' },
+  secenekYazi: { color: '#fff', fontSize: 15, fontWeight: '600' },
+  // yazma şeridi sohbet alanıyla aynı zeminde (kok rengi); yazı kutusu kenarlıklı, yuvarlak köşeli
+  alt: { flexDirection: 'row', alignItems: 'flex-end', gap: 10, padding: 10 },
+  girdi: { flex: 1, color: '#fff', fontSize: 16, maxHeight: 120, minHeight: 46, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12,
+    backgroundColor: '#1c1c20', borderRadius: 23, borderWidth: 1, borderColor: '#3a3a42' },
+  menu: { flex: 1, padding: 20, gap: 20, justifyContent: 'center' },
+  menuDugme: { flex: 1, maxHeight: 320, borderRadius: 24, backgroundColor: 'rgba(255,255,255,0.07)', borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.10)', alignItems: 'center', justifyContent: 'center', gap: 10 },
+  menuYazi: { color: '#fff', fontSize: 24, fontWeight: '700' },
+  menuAlt: { color: '#888', fontSize: 14 },
+  yuvarlak: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
+  durdurKucuk: { width: 34, height: 34, borderRadius: 17, marginBottom: 6, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(249,115,22,0.18)', borderWidth: 1.5, borderColor: '#f97316' },
+  durdurKucukIkon: { color: '#f97316', fontSize: 13 },
+  siraSatir: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 8 },
+  siraBalon: { opacity: 0.55, borderStyle: 'dashed', borderWidth: 1, borderColor: 'rgba(255,255,255,0.5)' },
+  siraEtiket: { color: '#ffc726', fontSize: 11.5, textAlign: 'right', marginTop: 2 },
+  siraSil: { width: 26, height: 26, borderRadius: 13, backgroundColor: '#2a2a2e', alignItems: 'center', justifyContent: 'center' },
+  kayitBuyuk: { transform: [{ scale: 1.25 }] },
+  ikon: { color: '#fff', fontSize: 20 },
+  karartma: { backgroundColor: '#0b0b0d' },
+  arti: { width: 36, height: 46, alignItems: 'center', justifyContent: 'center' },
+  artiYazi: { color: '#aaa', fontSize: 26, fontWeight: '300' },
+  ekSatir: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 12, paddingTop: 8 },
+  ekCip: { width: 58, height: 58, borderRadius: 10, overflow: 'hidden', backgroundColor: '#1c1c20', alignItems: 'center',
+    justifyContent: 'center', borderWidth: 1, borderColor: '#333' },
+  ekResim: { width: '100%', height: '100%' },
+  ekYuzde: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' },
+  ekYuzdeYazi: { color: '#fff', fontSize: 12, fontWeight: '700' },
+  ekSil: { position: 'absolute', top: 2, right: 2, width: 18, height: 18, borderRadius: 9, backgroundColor: 'rgba(0,0,0,0.7)',
+    alignItems: 'center', justifyContent: 'center' },
+  dinlemeYazi: { position: 'absolute', left: 0, right: 0, bottom: 28, alignItems: 'center' },
+  dinlemeBaslik: { color: '#40d9ff', fontSize: 20, fontWeight: '700' },
+  dinlemeAlt: { color: '#8a8a90', fontSize: 13, marginTop: 4 },
+  kayitCubuk: { flex: 1, height: 46, borderRadius: 23, backgroundColor: 'rgba(64,217,255,0.12)', flexDirection: 'row',
+    alignItems: 'center', justifyContent: 'center', gap: 8 },
+  kayitNokta: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#ef4444' },
+  kayitCubukYazi: { color: '#e5e5e5', fontSize: 15, fontWeight: '600' },
+  gecmisBaslik: { color: '#888', fontSize: 13, fontWeight: '600', marginBottom: 4 },
+  sohbetSatir: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.07)' },
+  sohbetAd: { color: '#fff', fontSize: 15 },
+  sohbetAlt: { color: '#888', fontSize: 12, marginTop: 2 },
+  kurulum: { flex: 1, padding: 24, justifyContent: 'center', gap: 16 },
+  baslikBuyuk: { color: '#fff', fontSize: 34, fontWeight: '800' },
+  aciklama: { color: '#aaa', fontSize: 15, lineHeight: 21 },
+  kodKutusu: { color: '#fff', backgroundColor: '#1c1c20', borderRadius: 12, padding: 12, minHeight: 80, fontSize: 14 },
+  dugme: { backgroundColor: '#3b82f6', borderRadius: 12, padding: 14, alignItems: 'center' },
+  dugmeIkincil: { backgroundColor: '#2a2a2e' },
+  dugmeYazi: { color: '#fff', fontSize: 16, fontWeight: '600' },
+});
