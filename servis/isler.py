@@ -132,6 +132,7 @@ def _ajan_isi(v, a):
 
 def _proje(a):
     k = Path(a.get("klasor") or "")
+    if k.name == "servis": k = k.parent   # Paşam'ın kendi servis klasörü → proje "pasam"
     return k.name if k.name and k != Path.home() else ""
 
 
