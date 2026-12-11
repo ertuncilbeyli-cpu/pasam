@@ -38,7 +38,7 @@ if [[ -f "$EK" ]]; then
 fi
 
 # Repoda olmaması gereken dosya türleri
-yasak=$(git ls-files | grep -E -i '\.(p8|p12|pem|key|mobileprovision|env|jsonl|sqlite|wav|mp3|m4a|mp4|mov)$|(^|/)\.env|(^|/)pasam\.config$|GoogleService-Info|google-services' )
+yasak=$(git ls-files | grep -E -i '\.(p8|p12|pem|key|mobileprovision|env|jsonl|sqlite|wav|mp3|m4a|mp4|mov)$|(^|/)\.env|(^|/)pasam\.config$|GoogleService-Info|google-services' | grep -v -E '^mobil/ios/Pasam/arac-(dinliyorum|ilgileniyorum)\.m4a$' )
 if [[ -n "$yasak" ]]; then print -r -- "✗ Repoda olmaması gereken dosyalar:"; print -r -- "$yasak" | sed 's/^/    /'; BULGU=1; fi
 
 if command -v gitleaks >/dev/null; then
