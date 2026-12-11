@@ -1,12 +1,17 @@
 {
- "_aciklama": "Instagram Reels yayın kuyruğu + onay listesi. Bu dosyayı instagram_yayin.json adıyla kopyala. Onay: instagram_yayin.py onayla N. Yalnız onay=true olan, yayınlanmamış en küçük numaralı bölüm paylaşılır.",
+ "_aciklama": "Instagram Reels yayın kuyruğu. Bu dosyayı instagram_yayin.json adıyla kopyala. Onay yok: 'ekle --gizlilik-kontrol-edildi' ile kuyruğa giren bölüm, yayından önce gizlilik taramasından geçerse sırayla paylaşılır. uretim_esigi 0 = otomatik üretim kapalı.",
  "canli": false,
  "hesap": "senin_instagram_kullanici_adin",
  "son_yayin": null,
- "azalma_bildirildi": null,
+ "yayin_saati": "19:30",
+ "ara_saat": 47,
+ "uretim_esigi": 0,
+ "uretim_model": "claude-sonnet-5-5",
+ "uretim_efor": "medium",
+ "analiz_gun": 7,
  "konu_havuzu": ["Telefona dosya gönderme", "Akıllı ev: ışığı kapatmak", "Videoyu kesip dikey yapmak"],
  "bolumler": [
   {"no": 1, "ad": "İlk bölüm", "video": "~/Videolar/bolum-01.mp4", "kapak": "~/Videolar/bolum-01-kapak.png",
-   "aciklama": "~/Videolar/bolum-01.md", "onay": false}
+   "aciklama": "~/Videolar/bolum-01.md"}
  ]
 }
