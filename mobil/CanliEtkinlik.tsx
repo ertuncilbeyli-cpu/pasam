@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react';
 import { NativeModules, Platform, StyleSheet, Switch, Text, View } from 'react-native';
 import { File, Paths } from 'expo-file-system';
+import { T, golgeStil } from './tema';
 
 const DOSYA = new File(Paths.document, 'canli.json');
 const modul: { ayarla?: (acik: boolean) => void; kalici?: (v: boolean) => void } | undefined = NativeModules.PasamCanliModul;
@@ -36,7 +37,7 @@ export function CanliAyar() {
           <Text style={s.baslik}>Canlı Etkinlik</Text>
           <Text style={s.alt}>Paşam ya da ajan çalışırken kilit ekranında ve Dynamic Island'da göster</Text>
         </View>
-        <Switch value={ayar.acik} onValueChange={acikDegistir} accessibilityLabel="Canlı Etkinlik" />
+        <Switch trackColor={{ true: T.vurgu, false: T.yuzey3 }} value={ayar.acik} onValueChange={acikDegistir} accessibilityLabel="Canlı Etkinlik" />
       </View>
       {ayar.acik && modul.kalici ? (
         <View style={[s.satir, s.ayrac]}>
@@ -44,7 +45,7 @@ export function CanliAyar() {
             <Text style={s.baslik}>Kilit ekranında hep göster</Text>
             <Text style={s.alt}>İş yokken de Mac durumu kartı kalsın. iOS kartı ~8 saatte bir kapatır; Mac açıksa yenisi kendiliğinden gelir.</Text>
           </View>
-          <Switch value={ayar.kalici} onValueChange={kaliciDegistir} accessibilityLabel="Kilit ekranında hep göster" />
+          <Switch trackColor={{ true: T.vurgu, false: T.yuzey3 }} value={ayar.kalici} onValueChange={kaliciDegistir} accessibilityLabel="Kilit ekranında hep göster" />
         </View>
       ) : null}
     </View>
@@ -52,9 +53,9 @@ export function CanliAyar() {
 }
 
 const s = StyleSheet.create({
-  kutu: { borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.05)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
+  kutu: { borderRadius: 18, backgroundColor: T.yuzey, borderWidth: 1, borderColor: T.kenar, ...golgeStil },
   satir: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18, paddingVertical: 12 },
-  ayrac: { borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.08)' },
-  baslik: { color: '#fff', fontSize: 16, fontWeight: '600' },
-  alt: { color: '#888', fontSize: 12, marginTop: 2 },
+  ayrac: { borderTopWidth: 1, borderTopColor: T.kenar },
+  baslik: { color: T.metin, fontSize: 16, fontWeight: '600' },
+  alt: { color: T.metin2, fontSize: 12, marginTop: 2 },
 });

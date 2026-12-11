@@ -10,6 +10,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { Asset as GaleriOgesi, requestPermissionsAsync } from 'expo-media-library';
 import { useVideoPlayer, VideoView } from 'expo-video';
+import { T } from './tema';
 
 export type MedyaOge = {
   id: string; ad: string; tur: 'resim' | 'video' | 'ses' | 'dosya'; mime?: string; boyut?: number;
@@ -54,7 +55,7 @@ export function MedyaBalon({ oge, ws, ac, uzun }: { oge: MedyaOge; ws: string; a
               if (k?.width && k?.height && Math.abs(k.width / k.height - oran) > 0.01) setOran(k.width / k.height);
             }} />
           {oge.tur === 'video' && (
-            <View style={st.oynatKap} pointerEvents="none"><View style={st.oynat}><Ikon ad="oynat" boyut={20} /></View></View>
+            <View style={st.oynatKap} pointerEvents="none"><View style={st.oynat}><Ikon ad="oynat" boyut={20} renk="#fff" /></View></View>
           )}
           {oge.tur === 'video' && !!oge.sure && <Text style={st.sure}>{sureYazi(oge.sure)}</Text>}
         </View>
@@ -164,7 +165,7 @@ function OnbellekliResim({ ws, oge, onizleme, style, resizeMode, onLoad }: {
   ws: string; oge: MedyaOge; onizleme: boolean; style: any; resizeMode?: 'contain' | 'cover'; onLoad?: (e: any) => void;
 }) {
   const uri = useYerelGorsel(ws, oge, onizleme);
-  if (!uri) return <View style={[style, { backgroundColor: '#222', alignItems: 'center', justifyContent: 'center' }]}><ActivityIndicator color="#666" /></View>;
+  if (!uri) return <View style={[style, { backgroundColor: T.yuzey3, alignItems: 'center', justifyContent: 'center' }]}><ActivityIndicator color={T.metin3} /></View>;
   return <Image source={{ uri }} style={style} resizeMode={resizeMode} onLoad={onLoad} />;
 }
 
@@ -225,19 +226,19 @@ function Sayfa({ ws, oge, aktif, en, boy, paylas }: { ws: string; oge: MedyaOge;
           {aktif ? <VideoSayfa ws={ws} oge={oge} /> : oge.tur === 'video' ? (
             <View style={{ flex: 1, justifyContent: 'center' }}>
               <OnbellekliResim ws={ws} oge={oge} onizleme style={{ width: en, height: boy }} resizeMode="contain" />
-              <View style={st.oynatKap} pointerEvents="none"><View style={st.oynat}><Ikon ad="oynat" boyut={20} /></View></View>
+              <View style={st.oynatKap} pointerEvents="none"><View style={st.oynat}><Ikon ad="oynat" boyut={20} renk="#fff" /></View></View>
             </View>
           ) : null}
         </View>
       ) : (
         <View style={st.dosyaOrta}>
           <Ikon ad="belge" boyut={64} renk={IKON_TURUNCU} />
-          <Text style={st.dosyaAd}>{oge.ad}</Text>
-          <Text style={st.dosyaAlt}>{boyutYazi(oge.boyut)}</Text>
+          <Text style={[st.dosyaAd, { color: '#fff' }]}>{oge.ad}</Text>
+          <Text style={[st.dosyaAlt, { color: '#aaa' }]}>{boyutYazi(oge.boyut)}</Text>
           <Pressable style={st.dugme} onPress={paylas}><Text style={st.dugmeYazi}>Aç / Dosyalar'a kaydet</Text></Pressable>
         </View>
       )}
-      {!!oge.aciklama && <Text style={[st.aciklama, { padding: 12 }]}>{oge.aciklama}</Text>}
+      {!!oge.aciklama && <Text style={[st.aciklama, { padding: 12, color: '#ddd' }]}>{oge.aciklama}</Text>}
     </View>
   );
 }
@@ -321,7 +322,7 @@ export function MedyaArsivi({ liste, ws, ac, sil }: {
   liste: MedyaOge[] | null; ws: string; ac: (o: MedyaOge) => void; sil: (id: string) => void;
 }) {
   const kare = (Dimensions.get('window').width - 4 * 3) / 3;
-  if (liste === null) return <ActivityIndicator style={{ marginTop: 40 }} color="#aaa" />;
+  if (liste === null) return <ActivityIndicator style={{ marginTop: 40 }} color={T.metin3} />;
   if (!liste.length) return (
     <Text style={st.bos}>Arşiv boş. Paşam'a "masaüstündeki resmi gönder" gibi bir şey de, buraya düşsün.</Text>
   );
@@ -337,7 +338,7 @@ export function MedyaArsivi({ liste, ws, ac, sil }: {
           onLongPress={() => Alert.alert('Arşivden çıkar?', `${item.ad}\nMac'teki asıl dosyaya dokunulmaz.`, [
             { text: 'Vazgeç', style: 'cancel' }, { text: 'Çıkar', style: 'destructive', onPress: () => sil(item.id) }])}>
           {item.tur === 'resim' || item.tur === 'video' ? (
-            <OnbellekliResim ws={ws} oge={item} onizleme style={{ flex: 1, backgroundColor: '#222' }} resizeMode="cover" />
+            <OnbellekliResim ws={ws} oge={item} onizleme style={{ flex: 1, backgroundColor: T.yuzey3 }} resizeMode="cover" />
           ) : (
             <View style={st.kareIkon}>
               <Ikon ad={IKON[item.tur] ?? 'belge'} boyut={32} renk={IKON_TURUNCU} />
@@ -352,8 +353,8 @@ export function MedyaArsivi({ liste, ws, ac, sil }: {
 }
 
 const st = StyleSheet.create({
-  balon: { maxWidth: 260, borderRadius: 16, overflow: 'hidden', backgroundColor: 'rgba(255,255,255,0.11)' },
-  balonResim: { backgroundColor: '#222' },
+  balon: { maxWidth: 260, borderRadius: 16, overflow: 'hidden', backgroundColor: T.yuzey, borderWidth: 1, borderColor: T.kenar },
+  balonResim: { backgroundColor: T.yuzey3 },
   oynatKap: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
   oynat: { width: 50, height: 50, borderRadius: 25,
     backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' },
@@ -361,20 +362,20 @@ const st = StyleSheet.create({
   sure: { position: 'absolute', right: 6, bottom: 5, color: '#fff', fontSize: 12, fontWeight: '600',
     backgroundColor: 'rgba(0,0,0,0.55)', paddingHorizontal: 5, borderRadius: 4, overflow: 'hidden' },
   dosyaSatir: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, minWidth: 200 },
-  dosyaAd: { color: '#fff', fontSize: 15 },
-  dosyaAlt: { color: '#999', fontSize: 12, marginTop: 2 },
-  aciklama: { color: '#ddd', fontSize: 14, paddingHorizontal: 12, paddingVertical: 8 },
+  dosyaAd: { color: T.metin, fontSize: 15 },
+  dosyaAlt: { color: T.metin3, fontSize: 12, marginTop: 2 },
+  aciklama: { color: T.metin2, fontSize: 14, paddingHorizontal: 12, paddingVertical: 8 },
   tam: { flex: 1, backgroundColor: '#000' },
   tamUst: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: 16, paddingVertical: 10 },
   tamBaslik: { flex: 1, color: '#ccc', fontSize: 14, textAlign: 'center' },
-  tamDugme: { color: '#4da3ff', fontSize: 16 },
+  tamDugme: { color: '#FF8A4C', fontSize: 16 },
   sesIkon: { alignItems: 'center', marginTop: 60 },
   dosyaOrta: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, padding: 24 },
-  dugme: { backgroundColor: '#3b82f6', borderRadius: 12, paddingVertical: 12, paddingHorizontal: 20, marginTop: 16 },
-  dugmeYazi: { color: '#fff', fontSize: 16, fontWeight: '600' },
+  dugme: { backgroundColor: T.vurgu, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 20, marginTop: 16 },
+  dugmeYazi: { color: T.ustuneMetin, fontSize: 16, fontWeight: '600' },
   isleniyor: { position: 'absolute', alignSelf: 'center', top: '45%', flexDirection: 'row', gap: 10,
     backgroundColor: 'rgba(40,40,40,0.95)', padding: 14, borderRadius: 12 },
-  bos: { color: '#777', fontSize: 15, textAlign: 'center', margin: 40, lineHeight: 22 },
-  kareIkon: { flex: 1, backgroundColor: '#1c1c20', alignItems: 'center', justifyContent: 'center', padding: 6 },
-  kareAd: { color: '#aaa', fontSize: 11, textAlign: 'center', marginTop: 4 },
+  bos: { color: T.metin3, fontSize: 15, textAlign: 'center', margin: 40, lineHeight: 22 },
+  kareIkon: { flex: 1, backgroundColor: T.yuzey2, alignItems: 'center', justifyContent: 'center', padding: 6 },
+  kareAd: { color: T.metin2, fontSize: 11, textAlign: 'center', marginTop: 4 },
 });

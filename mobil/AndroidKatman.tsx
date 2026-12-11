@@ -4,6 +4,7 @@
 // <AndroidKatman /> uygulamanın kökünde bir kez durur (iOS'ta hiçbir şey çizmez).
 import { useEffect, useState } from 'react';
 import { ActionSheetIOS as IOSMenu, Alert, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { T } from './tema';
 
 type MenuSecenek = {
   options: string[]; cancelButtonIndex?: number; destructiveButtonIndex?: number | number[]; title?: string; message?: string;
@@ -55,12 +56,12 @@ export function AndroidKatman() {
             {title ? <Text style={s.baslik}>{title}</Text> : null}
             {message ? <Text style={s.mesaj}>{message}</Text> : null}
             {options.map((o, i) => (i === cancelButtonIndex ? null : (
-              <Pressable key={i} style={s.satir} onPress={() => sec(i)} android_ripple={{ color: '#333' }}>
+              <Pressable key={i} style={s.satir} onPress={() => sec(i)} android_ripple={{ color: T.yuzey3 }}>
                 <Text style={[s.yazi, yikici.includes(i) && s.kirmizi]}>{o}</Text>
               </Pressable>
             )))}
             {cancelButtonIndex != null ? (
-              <Pressable style={[s.satir, s.vazgec]} onPress={vazgec} android_ripple={{ color: '#333' }}>
+              <Pressable style={[s.satir, s.vazgec]} onPress={vazgec} android_ripple={{ color: T.yuzey3 }}>
                 <Text style={s.yazi}>{options[cancelButtonIndex]}</Text>
               </Pressable>
             ) : null}
@@ -77,12 +78,12 @@ export function AndroidKatman() {
         <View style={s.kutu}>
           <Text style={s.baslik}>{d.baslik}</Text>
           {d.mesaj ? <Text style={s.mesaj}>{d.mesaj}</Text> : null}
-          <TextInput style={s.girdi} value={metin} onChangeText={setMetin} autoFocus placeholderTextColor="#777"
+          <TextInput style={s.girdi} value={metin} onChangeText={setMetin} autoFocus placeholderTextColor={T.metin3}
             onSubmitEditing={() => { const b = d.butonlar.find((x) => x.style !== 'cancel'); if (b) bas(b); }} />
           <View style={s.butonlar}>
             {d.butonlar.map((b, i) => (
               <Pressable key={i} onPress={() => bas(b)} style={s.buton}>
-                <Text style={[s.butonYazi, b.style === 'destructive' && s.kirmizi, b.style === 'cancel' && { color: '#aaa' }]}>
+                <Text style={[s.butonYazi, b.style === 'destructive' && s.kirmizi, b.style === 'cancel' && { color: T.metin2 }]}>
                   {b.text ?? 'Tamam'}
                 </Text>
               </Pressable>
@@ -95,18 +96,18 @@ export function AndroidKatman() {
 }
 
 const s = StyleSheet.create({
-  arka: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
-  sayfa: { backgroundColor: '#1c1c20', borderTopLeftRadius: 18, borderTopRightRadius: 18, paddingBottom: 18, paddingTop: 8 },
-  kutu: { backgroundColor: '#1c1c20', marginHorizontal: 24, borderRadius: 18, padding: 18 },
-  baslik: { color: '#fff', fontSize: 16, fontWeight: '600', paddingHorizontal: 18, paddingVertical: 8 },
-  mesaj: { color: '#aaa', fontSize: 13, paddingHorizontal: 18, paddingBottom: 8 },
+  arka: { flex: 1, backgroundColor: T.ortu, justifyContent: 'flex-end' },
+  sayfa: { backgroundColor: T.yuzey, borderTopLeftRadius: 18, borderTopRightRadius: 18, paddingBottom: 18, paddingTop: 8 },
+  kutu: { backgroundColor: T.yuzey, marginHorizontal: 24, borderRadius: 18, padding: 18 },
+  baslik: { color: T.metin, fontSize: 16, fontWeight: '600', paddingHorizontal: 18, paddingVertical: 8 },
+  mesaj: { color: T.metin2, fontSize: 13, paddingHorizontal: 18, paddingBottom: 8 },
   satir: { paddingVertical: 15, paddingHorizontal: 22 },
-  vazgec: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#333', marginTop: 4 },
-  yazi: { color: '#fff', fontSize: 16 },
-  kirmizi: { color: '#ff5a4d' },
-  girdi: { color: '#fff', borderWidth: 1, borderColor: '#333', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10,
+  vazgec: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: T.kenar, marginTop: 4 },
+  yazi: { color: T.metin, fontSize: 16 },
+  kirmizi: { color: T.hata },
+  girdi: { color: T.metin, borderWidth: 1, borderColor: T.kenarKoyu, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10,
     marginHorizontal: 18, marginTop: 6, fontSize: 16 },
   butonlar: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 14, paddingHorizontal: 10 },
   buton: { paddingVertical: 8, paddingHorizontal: 12 },
-  butonYazi: { color: '#ff7320', fontSize: 15, fontWeight: '600' },
+  butonYazi: { color: T.vurguMetin, fontSize: 15, fontWeight: '600' },
 });

@@ -3,11 +3,12 @@
 // ve onay (alıntı). Görev listesi yoksa yüzde uydurulmaz: çubuk belirsiz (kayan parça) olur.
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
+import { T, golgeStil } from './tema';
 
 export type AjanIlerleme = { adim?: string; arac?: number; tamam?: number; toplam?: number };
 
-const YESIL = '#33ff66';
-const SARI = '#ffc726';
+const YESIL = T.basariAcik;
+const SARI = T.uyariAcik;
 
 export function IlerlemeCubugu({ oran }: { oran: number | null }) {
   const [en, setEn] = useState(0);
@@ -36,8 +37,8 @@ export function IlerlemeCubugu({ oran }: { oran: number | null }) {
 
 function Etiket({ onay }: { onay?: boolean }) {
   return (
-    <View style={[st.etiket, onay ? { backgroundColor: SARI } : { backgroundColor: 'rgba(51,255,102,0.16)', borderColor: 'rgba(51,255,102,0.5)', borderWidth: 1 }]}>
-      <Text style={[st.etiketYazi, { color: onay ? '#111' : YESIL }]}>{onay ? 'ONAY BEKLİYOR' : 'ÇALIŞIYOR'}</Text>
+    <View style={[st.etiket, onay ? { backgroundColor: SARI } : { backgroundColor: T.basariDolgu, borderColor: 'rgba(21,128,61,0.35)', borderWidth: 1 }]}>
+      <Text style={[st.etiketYazi, { color: onay ? T.metin : T.basari }]}>{onay ? 'ONAY BEKLİYOR' : 'ÇALIŞIYOR'}</Text>
     </View>
   );
 }
@@ -62,7 +63,7 @@ export function AjanKarti({ ad, alt, ilerleme, onay, ac, uzun, onayla, yanitla, 
           <View style={st.alinti}><Text style={st.alintiYazi} numberOfLines={5}>“{onay}”</Text></View>
           <View style={st.dugmeler}>
             <Pressable onPress={onayla} style={({ pressed }) => [st.dugme, st.dugmeDolu, pressed && { opacity: 0.7 }]} accessibilityLabel="Onayla, devam etsin">
-              <Text style={[st.dugmeYazi, { color: '#111' }]}>Onayla</Text>
+              <Text style={[st.dugmeYazi, { color: T.metin }]}>Onayla</Text>
             </Pressable>
             <Pressable onPress={yanitla} style={({ pressed }) => [st.dugme, st.dugmeBos, pressed && { opacity: 0.7 }]} accessibilityLabel="Cevap yaz">
               <Text style={st.dugmeYazi}>Yanıtla</Text>
@@ -99,30 +100,30 @@ export function BitenSatir({ ad, saat, ac, uzun }: { ad: string; saat: string; a
 
 const st = StyleSheet.create({
   kart: { borderRadius: 16, padding: 14, gap: 4 },
-  calisanKart: { backgroundColor: 'rgba(34,197,94,0.08)', borderWidth: 1, borderColor: 'rgba(34,197,94,0.35)' },
-  onayKart: { backgroundColor: 'rgba(255,199,38,0.07)', borderWidth: 1, borderColor: 'rgba(255,199,38,0.45)' },
+  calisanKart: { backgroundColor: T.yuzey, borderWidth: 1, borderColor: 'rgba(34,197,94,0.45)', ...golgeStil },
+  onayKart: { backgroundColor: T.yuzey, borderWidth: 1, borderColor: 'rgba(245,158,11,0.55)', ...golgeStil },
   ust: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-  ad: { flex: 1, color: '#fff', fontSize: 17, fontWeight: '700' },
+  ad: { flex: 1, color: T.metin, fontSize: 17, fontWeight: '700' },
   etiket: { borderRadius: 6, paddingHorizontal: 7, paddingVertical: 3, marginTop: 1 },
   etiketYazi: { fontSize: 11, fontWeight: '800', letterSpacing: 0.5 },
-  alt: { color: '#888', fontSize: 12, fontVariant: ['tabular-nums'] },
-  cubuk: { height: 8, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.10)', overflow: 'hidden', marginTop: 10 },
+  alt: { color: T.metin3, fontSize: 12, fontVariant: ['tabular-nums'] },
+  cubuk: { height: 8, borderRadius: 4, backgroundColor: T.yuzey3, overflow: 'hidden', marginTop: 10 },
   dolu: { height: 8, borderRadius: 4, backgroundColor: YESIL, justifyContent: 'center', alignItems: 'flex-end' },
-  uc: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#fff' },
+  uc: { width: 8, height: 8, borderRadius: 4, backgroundColor: T.yuzey },
   adimSatir: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 6 },
-  adim: { flex: 1, color: '#ddd', fontSize: 13 },
-  sayac: { color: '#888', fontSize: 13, fontVariant: ['tabular-nums'] },
-  alinti: { backgroundColor: 'rgba(255,199,38,0.13)', borderRadius: 12, padding: 12, marginTop: 8 },
-  alintiYazi: { color: '#fde68a', fontSize: 14, lineHeight: 20 },
+  adim: { flex: 1, color: T.metin2, fontSize: 13 },
+  sayac: { color: T.metin3, fontSize: 13, fontVariant: ['tabular-nums'] },
+  alinti: { backgroundColor: T.uyariDolgu, borderRadius: 12, padding: 12, marginTop: 8 },
+  alintiYazi: { color: T.metin, fontSize: 14, lineHeight: 20 },
   dugmeler: { flexDirection: 'row', gap: 10, marginTop: 10 },
   dugme: { flex: 1, borderRadius: 12, paddingVertical: 11, alignItems: 'center' },
   dugmeDolu: { backgroundColor: SARI },
-  dugmeBos: { borderWidth: 1, borderColor: 'rgba(255,255,255,0.35)' },
-  dugmeYazi: { color: '#fff', fontSize: 15, fontWeight: '700' },
-  kapat: { color: '#888', fontSize: 12 },
+  dugmeBos: { borderWidth: 1, borderColor: T.kenarKoyu, backgroundColor: T.yuzey },
+  dugmeYazi: { color: T.metin, fontSize: 15, fontWeight: '700' },
+  kapat: { color: T.metin3, fontSize: 12 },
   biten: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.07)' },
-  bitenAd: { flex: 1, color: '#fff', fontSize: 15 },
-  saatKutu: { backgroundColor: 'rgba(255,255,255,0.10)', borderRadius: 6, paddingHorizontal: 7, paddingVertical: 3 },
-  saat: { color: '#aaa', fontSize: 12, fontVariant: ['tabular-nums'] },
+    backgroundColor: T.yuzey, borderWidth: 1, borderColor: T.kenar },
+  bitenAd: { flex: 1, color: T.metin, fontSize: 15 },
+  saatKutu: { backgroundColor: T.yuzey2, borderRadius: 6, paddingHorizontal: 7, paddingVertical: 3 },
+  saat: { color: T.metin2, fontSize: 12, fontVariant: ['tabular-nums'] },
 });

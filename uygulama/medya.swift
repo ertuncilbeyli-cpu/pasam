@@ -123,7 +123,7 @@ struct UzakResim: View {
             if let resim {
                 Image(nsImage: resim).resizable().aspectRatio(contentMode: doldur ? .fill : .fit)
             } else {
-                Color.white.opacity(0.08)
+                TR.yuzey2
             }
         }
         .task(id: url) {
@@ -169,24 +169,25 @@ struct MedyaBalonu: View {
                     }
                 } else {
                     HStack(spacing: 8) {
-                        Image(systemName: oge.ikon).font(.system(size: 20)).foregroundColor(.orange).frame(width: 26)
+                        Image(systemName: oge.ikon).font(.system(size: 20)).foregroundColor(TR.vurgu).frame(width: 26)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(oge.ad).font(.system(size: 12)).foregroundColor(.white).lineLimit(2)
+                            Text(oge.ad).font(.system(size: 12)).foregroundColor(TR.metin).lineLimit(2)
                             Text([boyutYazi(oge.boyut), sureYazi(oge.sure)].filter { !$0.isEmpty }.joined(separator: " · "))
-                                .font(.system(size: 10)).foregroundColor(.white.opacity(0.5))
+                                .font(.system(size: 10)).foregroundColor(TR.metin3)
                         }
                         Spacer(minLength: 0)
                     }
                     .padding(10).frame(width: 200)
                 }
                 if !oge.aciklama.isEmpty {
-                    Text(oge.aciklama).font(.system(size: 11.5)).foregroundColor(.white.opacity(0.85))
+                    Text(oge.aciklama).font(.system(size: 11.5)).foregroundColor(TR.metin)
                         .padding(.horizontal, 9).padding(.vertical, 6)
                         .frame(width: oge.gorsel ? kutu.width : 200, alignment: .leading)
                 }
             }
-            .background(Color.white.opacity(0.11))
+            .background(TR.yuzey)
             .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(TR.kenar, lineWidth: 1))
         }
         .buttonStyle(.plain)
         .help(oge.ad)
@@ -280,15 +281,16 @@ struct EkSeridi: View {
                             ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 22, height: 22)
                         } else {
                             Image(systemName: e.hata ? "exclamationmark.triangle.fill" : (e.oge?.ikon ?? "doc"))
-                                .font(.system(size: 12)).foregroundColor(e.hata ? .red : .orange).frame(width: 22, height: 22)
+                                .font(.system(size: 12)).foregroundColor(e.hata ? TR.hata : TR.vurgu).frame(width: 22, height: 22)
                         }
-                        Text(e.dosya.lastPathComponent).font(.system(size: 10.5)).foregroundColor(.white.opacity(0.85))
+                        Text(e.dosya.lastPathComponent).font(.system(size: 10.5)).foregroundColor(TR.metin)
                             .lineLimit(1).truncationMode(.middle).frame(maxWidth: 110)
                         Button { m.ekler.removeAll { $0.id == e.id } } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 11)) }
-                            .buttonStyle(.plain).foregroundColor(.white.opacity(0.5)).help("Çıkar")
+                            .buttonStyle(.plain).foregroundColor(TR.metin3).help("Çıkar")
                     }
                     .padding(.horizontal, 6).padding(.vertical, 4)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.1)))
+                    .background(RoundedRectangle(cornerRadius: 8).fill(TR.yuzey)
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(TR.kenar, lineWidth: 1)))
                     .help(e.hata ? "Yüklenemedi" : e.oge == nil ? "Yükleniyor…" : "Hazır: mesajla gönderilecek")
                 }
             }.padding(.horizontal, 10).padding(.top, 6)
@@ -306,18 +308,18 @@ struct MedyaArsiviGorunum: View {
             if let c = cikarilacak {
                 HStack(spacing: 8) {
                     Text("“\(c.ad)” arşivden çıkarılsın mı? Asıl dosyaya dokunulmaz.")
-                        .font(.system(size: 10.5)).foregroundColor(.white.opacity(0.8)).lineLimit(2)
+                        .font(.system(size: 10.5)).foregroundColor(TR.metin).lineLimit(2)
                     Spacer(minLength: 0)
                     Button("Çıkar") { m.medyaSil(c.id); cikarilacak = nil }.buttonStyle(.plain)
-                        .font(.system(size: 11, weight: .bold)).foregroundColor(.red)
+                        .font(.system(size: 11, weight: .bold)).foregroundColor(TR.hata)
                     Button("Vazgeç") { cikarilacak = nil }.buttonStyle(.plain)
-                        .font(.system(size: 11)).foregroundColor(.white.opacity(0.6))
-                }.padding(.horizontal, 12).padding(.vertical, 6).background(Color.red.opacity(0.12))
+                        .font(.system(size: 11)).foregroundColor(TR.metin2)
+                }.padding(.horizontal, 12).padding(.vertical, 6).background(TR.hata.opacity(0.10))
             }
             if let liste = m.medyaListesi {
                 if liste.isEmpty {
                     Text("Arşiv boş. Paşam'a \"masaüstündeki resmi gönder\" de ya da buraya dosya sürükle.")
-                        .font(.system(size: 11.5)).foregroundColor(.white.opacity(0.45)).multilineTextAlignment(.center)
+                        .font(.system(size: 11.5)).foregroundColor(TR.metin3).multilineTextAlignment(.center)
                         .padding(24).frame(maxHeight: .infinity)
                 } else {
                     ScrollView {
@@ -338,14 +340,14 @@ struct MedyaArsiviGorunum: View {
                     UzakResim(url: MedyaAg.onizleme(o.id), doldur: true)
                 } else {
                     VStack(spacing: 4) {
-                        Image(systemName: o.ikon).font(.system(size: 22)).foregroundColor(.orange)
-                        Text(o.ad).font(.system(size: 9.5)).foregroundColor(.white.opacity(0.65)).lineLimit(2)
+                        Image(systemName: o.ikon).font(.system(size: 22)).foregroundColor(TR.vurgu)
+                        Text(o.ad).font(.system(size: 9.5)).foregroundColor(TR.metin2).lineLimit(2)
                             .multilineTextAlignment(.center).padding(.horizontal, 4)
                     }
                 }
             }
             .frame(minWidth: 0, maxWidth: .infinity).frame(height: 96)
-            .background(Color.white.opacity(0.07))
+            .background(TR.yuzey2)
             .clipped()
             .overlay(alignment: .bottomTrailing) {
                 if o.tur == "video" {
@@ -356,7 +358,7 @@ struct MedyaArsiviGorunum: View {
             }
             .overlay(alignment: .topLeading) {
                 if o.kimden == "ben" {
-                    Image(systemName: "arrow.up.circle.fill").font(.system(size: 10)).foregroundColor(.white.opacity(0.8))
+                    Image(systemName: "arrow.up.circle.fill").font(.system(size: 10)).symbolRenderingMode(.palette).foregroundStyle(TR.ustuneMetin, TR.vurgu)
                         .padding(4).help("Senin gönderdiğin")
                 }
             }
@@ -382,8 +384,8 @@ struct MedyaGoruntuleyici: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 14) {
-                Text(oge.ad).font(.system(size: 12)).foregroundColor(.white.opacity(0.8)).lineLimit(1).truncationMode(.middle)
-                Text(boyutYazi(oge.boyut)).font(.system(size: 11)).foregroundColor(.white.opacity(0.45))
+                Text(oge.ad).font(.system(size: 12)).foregroundColor(TR.metin).lineLimit(1).truncationMode(.middle)
+                Text(boyutYazi(oge.boyut)).font(.system(size: 11)).foregroundColor(TR.metin3)
                 Spacer()
                 if isleniyor { ProgressView().controlSize(.small) }
                 Button { MedyaIslem.ac(oge) } label: { Label("Aç", systemImage: "arrow.up.forward.app") }
@@ -392,11 +394,11 @@ struct MedyaGoruntuleyici: View {
                     .help("İndirilenler klasörüne kaydet")
                 Button { MedyaIslem.farkliKaydet(oge) } label: { Label("Kaydet…", systemImage: "square.and.arrow.down") }
             }
-            .buttonStyle(.borderless).font(.system(size: 12)).foregroundColor(.white)
+            .buttonStyle(.borderless).font(.system(size: 12)).foregroundColor(TR.vurguMetin)
             .padding(.horizontal, 14).padding(.vertical, 8)
-            .background(Color.white.opacity(0.06))
+            .background(TR.yuzey)
             ZStack {
-                Color.black
+                TR.yuzey2
                 switch oge.tur {
                 case "resim":
                     UzakResim(url: MedyaAg.dosya(oge.id))
@@ -409,27 +411,27 @@ struct MedyaGoruntuleyici: View {
                     ZStack {
                         if oge.tur == "ses" {
                             VStack(spacing: 10) {
-                                Image(systemName: "music.note").font(.system(size: 54)).foregroundColor(.orange)
-                                Text(oge.ad).font(.system(size: 13)).foregroundColor(.white.opacity(0.7))
+                                Image(systemName: "music.note").font(.system(size: 54)).foregroundColor(TR.vurgu)
+                                Text(oge.ad).font(.system(size: 13)).foregroundColor(TR.metin2)
                             }.offset(y: -30)
                         }
                         if let oyuncu { VideoPlayer(player: oyuncu) }
                     }
                 default:
                     VStack(spacing: 10) {
-                        Image(systemName: "doc").font(.system(size: 54)).foregroundColor(.orange)
-                        Text(oge.ad).font(.system(size: 13)).foregroundColor(.white)
-                        Text(boyutYazi(oge.boyut)).font(.system(size: 11)).foregroundColor(.white.opacity(0.5))
+                        Image(systemName: "doc").font(.system(size: 54)).foregroundColor(TR.vurgu)
+                        Text(oge.ad).font(.system(size: 13)).foregroundColor(TR.metin)
+                        Text(boyutYazi(oge.boyut)).font(.system(size: 11)).foregroundColor(TR.metin3)
                         Button("Varsayılan uygulamada aç") { MedyaIslem.ac(oge) }.padding(.top, 8)
                     }
                 }
             }
             if !oge.aciklama.isEmpty {
-                Text(oge.aciklama).font(.system(size: 12)).foregroundColor(.white.opacity(0.85))
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(10).background(Color.white.opacity(0.06))
+                Text(oge.aciklama).font(.system(size: 12)).foregroundColor(TR.metin)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(10).background(TR.yuzey)
             }
         }
-        .background(Color.black)
+        .background(TR.zemin)
         .onAppear {
             if oge.tur == "video" || oge.tur == "ses", let u = MedyaAg.dosya(oge.id) {
                 let p = AVPlayer(url: u); oyuncu = p; p.play()
@@ -454,8 +456,8 @@ struct MedyaGoruntuleyici: View {
                          backing: .buffered, defer: false)
             w.isReleasedWhenClosed = false
             w.titlebarAppearsTransparent = true
-            w.appearance = NSAppearance(named: .darkAqua)
-            w.backgroundColor = .black
+            w.appearance = NSAppearance(named: .aqua)
+            w.backgroundColor = Tema.zemin
             w.level = .popUpMenu
             w.collectionBehavior = [.fullScreenPrimary, .canJoinAllSpaces]
             w.delegate = self
@@ -546,17 +548,18 @@ struct LinkKarti: View {
                     UzakResim(url: gorsel, doldur: true).frame(width: 46, height: 46).clipShape(RoundedRectangle(cornerRadius: 5))
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    if !v.baslik.isEmpty { Text(v.baslik).font(.system(size: 12, weight: .semibold)).foregroundColor(.white).lineLimit(2) }
-                    if !v.aciklama.isEmpty { Text(v.aciklama).font(.system(size: 11)).foregroundColor(.white.opacity(0.65)).lineLimit(3) }
+                    if !v.baslik.isEmpty { Text(v.baslik).font(.system(size: 12, weight: .semibold)).foregroundColor(TR.metin).lineLimit(2) }
+                    if !v.aciklama.isEmpty { Text(v.aciklama).font(.system(size: 11)).foregroundColor(TR.metin2).lineLimit(3) }
                     Text(!v.site.isEmpty && v.site.lowercased() != v.alan ? "\(v.site) · \(v.alan)" : v.alan)
-                        .font(.system(size: 10)).foregroundColor(.white.opacity(0.45)).lineLimit(1)
+                        .font(.system(size: 10)).foregroundColor(TR.metin3).lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }.padding(8)
         }
         .frame(width: 236)
-        .background(Color.white.opacity(0.09))
-        .overlay(alignment: .leading) { Rectangle().fill(Color.green).frame(width: 3) }
+        .background(TR.yuzey)
+        .overlay(alignment: .leading) { Rectangle().fill(TR.vurgu).frame(width: 3) }
         .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(TR.kenar, lineWidth: 1))
     }
 }

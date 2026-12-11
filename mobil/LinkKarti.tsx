@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Image, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { medyaAdresi } from './Medya';
+import { T } from './tema';
 
 export type LinkOnizleme = {
   url: string; alan?: string; baslik?: string; aciklama?: string; site?: string; gorsel?: string; hata?: string;
@@ -83,12 +84,12 @@ export function LinkKarti({ metin, ws, sag }: { metin?: string; ws: string; sag?
 }
 
 const st = StyleSheet.create({
-  kart: { width: 260, marginTop: 4, borderRadius: 12, overflow: 'hidden', backgroundColor: 'rgba(255,255,255,0.09)',
-    borderLeftWidth: 3, borderLeftColor: '#22c55e' },
-  genisGorsel: { width: '100%', backgroundColor: '#222' },
+  kart: { width: 260, marginTop: 4, borderRadius: 12, overflow: 'hidden', backgroundColor: T.yuzey2,
+    borderLeftWidth: 3, borderLeftColor: T.basariAcik },
+  genisGorsel: { width: '100%', backgroundColor: T.yuzey3 },
   satir: { flexDirection: 'row', gap: 8, padding: 9 },
-  kucukGorsel: { width: 58, height: 58, borderRadius: 6, backgroundColor: '#222' },
-  baslik: { color: '#fff', fontSize: 14, fontWeight: '600' },
-  aciklama: { color: '#bbb', fontSize: 12.5, lineHeight: 17 },
-  alan: { color: '#888', fontSize: 11.5, marginTop: 2 },
+  kucukGorsel: { width: 58, height: 58, borderRadius: 6, backgroundColor: T.yuzey3 },
+  baslik: { color: T.metin, fontSize: 14, fontWeight: '600' },
+  aciklama: { color: T.metin2, fontSize: 12.5, lineHeight: 17 },
+  alan: { color: T.metin3, fontSize: 11.5, marginTop: 2 },
 });

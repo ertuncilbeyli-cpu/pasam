@@ -2,8 +2,9 @@
 // Emoji/sistem simgesi yerine her yerde bunlar kullanılır. Turuncu vurgu: IKON_TURUNCU.
 import React from 'react';
 import Svg, { Path, Circle, Rect, Line, Polyline } from 'react-native-svg';
+import { T } from './tema';
 
-export const IKON_TURUNCU = '#f97316';
+export const IKON_TURUNCU = T.vurgu;
 
 export type IkonAd =
   | 'hoparlor' | 'durdur' | 'gonder' | 'mikrofon' | 'arti' | 'kapat' | 'onay' | 'ayar'
@@ -11,7 +12,7 @@ export type IkonAd =
   | 'sabit' | 'sohbet' | 'arac' | 'pano' | 'saat' | 'asagi' | 'sag' | 'sol' | 'yukari'
   | 'dallan' | 'robot' | 'sil' | 'enter' | 'tab' | 'kilit' | 'kilitacik' | 'kopya' | 'disli';
 
-export function Ikon({ ad, boyut = 22, renk = '#fff', kalin = 2 }: { ad: IkonAd; boyut?: number; renk?: string; kalin?: number }) {
+export function Ikon({ ad, boyut = 22, renk = T.metin, kalin = 2 }: { ad: IkonAd; boyut?: number; renk?: string; kalin?: number }) {
   const p = { stroke: renk, strokeWidth: kalin, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, fill: 'none' };
   let ic: React.ReactNode = null;
   switch (ad) {
@@ -50,8 +51,8 @@ export function Ikon({ ad, boyut = 22, renk = '#fff', kalin = 2 }: { ad: IkonAd;
       ic = (<>
         <Line {...p} x1="4" y1="7" x2="20" y2="7" />
         <Line {...p} x1="4" y1="17" x2="20" y2="17" />
-        <Circle {...p} cx="9" cy="7" r="2.5" fill="#0b0b0d" />
-        <Circle {...p} cx="15" cy="17" r="2.5" fill="#0b0b0d" />
+        <Circle {...p} cx="9" cy="7" r="2.5" fill={T.yuzey} />
+        <Circle {...p} cx="15" cy="17" r="2.5" fill={T.yuzey} />
       </>); break;
     case 'belge':
       ic = (<>
@@ -106,7 +107,7 @@ export function Ikon({ ad, boyut = 22, renk = '#fff', kalin = 2 }: { ad: IkonAd;
     case 'pano':
       ic = (<>
         <Rect {...p} x="5" y="5" width="14" height="16" rx="2.5" />
-        <Rect {...p} x="9" y="3" width="6" height="4" rx="1.5" fill="#0b0b0d" />
+        <Rect {...p} x="9" y="3" width="6" height="4" rx="1.5" fill={T.yuzey} />
         <Line {...p} x1="9" y1="12" x2="15" y2="12" />
         <Line {...p} x1="9" y1="16" x2="13" y2="16" />
       </>); break;

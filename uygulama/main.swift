@@ -627,7 +627,8 @@ struct RobotGorunum: NSViewRepresentable {
 struct GorselEfekt: NSViewRepresentable {
     func makeNSView(context: Context) -> NSVisualEffectView {
         let v = NSVisualEffectView()
-        v.material = .hudWindow; v.blendingMode = .behindWindow; v.state = .active
+        v.material = .underWindowBackground; v.blendingMode = .behindWindow; v.state = .active
+        v.appearance = NSAppearance(named: .aqua)
         return v
     }
     func updateNSView(_ v: NSVisualEffectView, context: Context) {}
@@ -638,7 +639,7 @@ struct KotaRozeti: View {
     @ObservedObject var m: Model
     var body: some View {
         if let y = m.kotaYuzde {
-            let r: Color = y >= 80 ? Color(red: 1, green: 0.36, blue: 0.36) : y >= 50 ? Color(red: 1, green: 0.64, blue: 0.23) : Color(red: 0.3, green: 0.82, blue: 0.49)
+            let r: Color = y >= 80 ? TR.hata : y >= 50 ? TR.uyari : TR.basari
             Text("%\(y)").font(.system(size: 10, weight: .bold).monospacedDigit()).foregroundColor(r)
                 .padding(.horizontal, 5).padding(.vertical, 1)
                 .overlay(Capsule().stroke(r, lineWidth: 1))
@@ -651,15 +652,16 @@ struct KotaRozeti: View {
 struct Dugme: View {
     let simge: String
     var aktif = false
-    var aktifRenk: Color = .red
+    var aktifRenk: Color = TR.hata
     let is_: () -> Void
     var body: some View {
         Button(action: is_) {
             Image(systemName: simge)
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(aktif ? .white : .white.opacity(0.85))
+                .foregroundColor(aktif ? TR.ustuneMetin : TR.metin)
                 .frame(width: 34, height: 30)
-                .background(RoundedRectangle(cornerRadius: 9).fill(aktif ? aktifRenk : Color.white.opacity(0.1)))
+                .background(RoundedRectangle(cornerRadius: 9).fill(aktif ? aktifRenk : TR.yuzey2))
+                .overlay(RoundedRectangle(cornerRadius: 9).stroke(aktif ? Color.clear : TR.kenar, lineWidth: 1))
         }
         .buttonStyle(.plain)
     }
@@ -681,15 +683,15 @@ struct BaglantiGorunum: View {
                     if let u = URL(string: "claude://code/continue?session=\(o.id)&source=pasam") { NSWorkspace.shared.open(u) }
                 } label: {
                     HStack(spacing: 5) {
-                        Circle().fill(Color.orange).frame(width: 6, height: 6)
+                        Circle().fill(TR.vurgu).frame(width: 6, height: 6)
                         Text(o.ad).font(.system(size: 11, weight: .medium)).lineLimit(1).truncationMode(.tail)
                         Spacer(minLength: 2)
                         Image(systemName: "arrow.up.forward").font(.system(size: 9, weight: .bold))
                     }
-                    .foregroundColor(.white.opacity(0.9))
+                    .foregroundColor(TR.metin)
                     .padding(.horizontal, 9).frame(height: 22)
-                    .background(RoundedRectangle(cornerRadius: 11).fill(Color(white: 0.07).opacity(0.93))
-                        .overlay(RoundedRectangle(cornerRadius: 11).stroke(Color.orange.opacity(0.5), lineWidth: 1)))
+                    .background(RoundedRectangle(cornerRadius: 11).fill(TR.yuzey)
+                        .overlay(RoundedRectangle(cornerRadius: 11).stroke(TR.vurgu.opacity(0.6), lineWidth: 1)))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -702,9 +704,9 @@ struct BaglantiGorunum: View {
                         if m.ozetleniyor.contains(o.ad) { ProgressView().controlSize(.mini).scaleEffect(0.7) }
                         else { Text("Özetle").font(.system(size: 10, weight: .semibold)) }
                     }
-                    .foregroundColor(.white.opacity(0.9))
+                    .foregroundColor(TR.vurguMetin)
                     .frame(width: 46, height: 22)
-                    .background(RoundedRectangle(cornerRadius: 11).fill(Color(white: 0.07).opacity(0.93))
+                    .background(RoundedRectangle(cornerRadius: 11).fill(TR.yuzey)
                         .overlay(RoundedRectangle(cornerRadius: 11).stroke(m.renk.opacity(0.6), lineWidth: 1)))
                     .contentShape(Rectangle())
                 }
@@ -746,7 +748,7 @@ struct PencereGorunum: View {
                 HStack(spacing: 6) {
                     Text(!m.okunmamisYazi.isEmpty && !m.mesgul ? m.okunmamisYazi : m.disarida ? "Paşam gezmeye çıktı…" : m.durumYazisi)
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(.white.opacity(0.85))
+                        .foregroundColor(TR.metin2)
                         .lineLimit(1).truncationMode(.tail)
                         .help(m.durumYazisi)
                     KotaRozeti(m: m)
@@ -755,12 +757,12 @@ struct PencereGorunum: View {
                 HStack(spacing: 8) {
                     Dugme(simge: m.durum == "dinliyor" ? "mic.fill" : "mic", aktif: m.durum == "dinliyor") { m.mikrofon() }
                         .help("Dinle / bitir")
-                    Dugme(simge: "xmark", aktif: m.mesgul, aktifRenk: Color.orange.opacity(0.8)) { m.iptal() }
+                    Dugme(simge: "xmark", aktif: m.mesgul, aktifRenk: TR.vurgu) { m.iptal() }
                         .help("İptal")
                     Dugme(simge: m.sessiz ? "speaker.slash.fill" : "speaker.wave.2", aktif: m.sessiz,
-                          aktifRenk: Color.white.opacity(0.3)) { m.sesAcKapa() }
+                          aktifRenk: TR.metin2) { m.sesAcKapa() }
                         .help(m.sessiz ? "Sessiz: yalnız yazıyor (sesi aç)" : "Sessize al: konuşmasın, yalnız yazsın")
-                    Dugme(simge: "text.bubble", aktif: m.sohbetAcik, aktifRenk: Color.white.opacity(0.3)) { m.sohbetAcik.toggle() }
+                    Dugme(simge: "text.bubble", aktif: m.sohbetAcik, aktifRenk: TR.vurgu) { m.sohbetAcik.toggle() }
                         .help("Sohbet")
                     Dugme(simge: "arrow.up.to.line") { m.sohbetAcik = false; m.mod = .centik }
                         .help("Çentiğe küçült")
@@ -769,7 +771,9 @@ struct PencereGorunum: View {
             .padding(.vertical, 14).padding(.horizontal, 18)
             .background(
                 RoundedRectangle(cornerRadius: 18)
-                    .fill(Color(white: 0.07).opacity(0.93))
+                    .fill(TR.zemin)
+                    .overlay(RoundedRectangle(cornerRadius: 18).stroke(TR.kenarKoyu, lineWidth: 1))
+                    .shadow(color: Color.black.opacity(0.12), radius: 6, y: 2)
             )
             .contentShape(Rectangle())
             .simultaneousGesture(
@@ -888,9 +892,9 @@ struct SohbetGorunum: View {
         switch s.tur {
         case "ben":
             HStack { Spacer(minLength: 40)
-                Text(s.metin).font(.system(size: 12.5)).foregroundColor(.white)
+                Text(s.metin).font(.system(size: 12.5)).foregroundColor(TR.ustuneMetin)
                     .padding(.horizontal, 10).padding(.vertical, 7)
-                    .background(RoundedRectangle(cornerRadius: 12).fill(Color.blue.opacity(0.55)))
+                    .background(RoundedRectangle(cornerRadius: 12).fill(TR.kullaniciBalon))
                     .textSelection(.enabled)
             }
             if ilkLink(s.metin) != nil { HStack { Spacer(minLength: 40); LinkKarti(metin: s.metin) } }
@@ -903,9 +907,11 @@ struct SohbetGorunum: View {
         case "o":
             HStack(alignment: .bottom, spacing: 5) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(s.metin).font(.system(size: 12.5)).foregroundColor(.white)
+                    Text(s.metin).font(.system(size: 12.5)).foregroundColor(TR.metin)
                         .padding(.horizontal, 10).padding(.vertical, 7)
-                        .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.12)))
+                        .background(RoundedRectangle(cornerRadius: 12).fill(TR.yuzey)
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(TR.kenar, lineWidth: 1))
+                            .shadow(color: TR.golge, radius: 3, y: 1))
                         .textSelection(.enabled)
                     if ilkLink(s.metin) != nil { LinkKarti(metin: s.metin) }
                     if !s.secenek.isEmpty { SecenekGruplari(m: m, mesaj: s) }
@@ -914,16 +920,16 @@ struct SohbetGorunum: View {
                     Image(systemName: m.okuyor(s) ? "stop.fill" : "speaker.wave.2")
                         .font(.system(size: 10.5))
                 }
-                .buttonStyle(.plain).foregroundColor(.white.opacity(0.55))
+                .buttonStyle(.plain).foregroundColor(TR.vurguMetin)
                 .help(m.okuyor(s) ? "Okumayı durdur" : "Sesli oku")
                 .padding(.bottom, 6)
                 Spacer(minLength: 28)
             }
         case "hata":
-            Text(s.metin).font(.system(size: 11)).foregroundColor(Color(red: 1, green: 0.45, blue: 0.4))
+            Text(s.metin).font(.system(size: 11)).foregroundColor(TR.hata)
                 .textSelection(.enabled)
         default:
-            Text("· " + s.metin).font(.system(size: 10.5)).foregroundColor(.white.opacity(0.45))
+            Text("· " + s.metin).font(.system(size: 10.5)).foregroundColor(TR.metin3)
         }
     }
 
@@ -931,17 +937,17 @@ struct SohbetGorunum: View {
         VStack(spacing: 0) {
             HStack {
                 Circle().fill(m.renk).frame(width: 7, height: 7)
-                Text("Paşam").font(.system(size: 12, weight: .semibold)).foregroundColor(.white)
+                Text("Paşam").font(.system(size: 12, weight: .semibold)).foregroundColor(TR.metin)
                 Spacer()
                 Button { m.medyaArsiviAc() } label: {
                     Label("Medya", systemImage: "photo.on.rectangle").font(.system(size: 11))
-                }.buttonStyle(.plain).foregroundColor(.white.opacity(m.medyaAcik ? 1 : 0.7)).padding(.trailing, 4)
+                }.buttonStyle(.plain).foregroundColor(m.medyaAcik ? TR.vurguMetin : TR.metin2).padding(.trailing, 4)
                 .help("Medya arşivi")
                 Button { m.ajanlarAcik.toggle(); if m.ajanlarAcik { m.medyaAcik = false; m.ajanlariYenile() } } label: {
                     Label("Ajanlar", systemImage: "cpu").font(.system(size: 11))
-                }.buttonStyle(.plain).foregroundColor(.white.opacity(m.ajanlarAcik ? 1 : 0.7))
+                }.buttonStyle(.plain).foregroundColor(m.ajanlarAcik ? TR.vurguMetin : TR.metin2)
                 Button { m.sohbetAcik = false } label: { Image(systemName: "xmark").font(.system(size: 11, weight: .bold)) }
-                    .buttonStyle(.plain).foregroundColor(.white.opacity(0.7)).padding(.leading, 6)
+                    .buttonStyle(.plain).foregroundColor(TR.metin2).padding(.leading, 6)
             }
             .padding(.horizontal, 12).padding(.vertical, 9)
             Divider().opacity(0.3)
@@ -954,20 +960,20 @@ struct SohbetGorunum: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 8) {
                         if m.mesajlar.isEmpty {
-                            Text("Ne var? Yaz bakalım.").font(.system(size: 12)).foregroundColor(.white.opacity(0.4))
+                            Text("Ne var? Yaz bakalım.").font(.system(size: 12)).foregroundColor(TR.metin3)
                         }
                         ForEach(m.mesajlar) { balon($0).id($0.id) }
                         ForEach(m.sira) { x in
                             HStack(spacing: 6) { Spacer(minLength: 40)
                                 Button { m.siraIptal(x.id) } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 12)) }
-                                    .buttonStyle(.plain).foregroundColor(.white.opacity(0.5)).help("Sıradan çıkar")
+                                    .buttonStyle(.plain).foregroundColor(TR.metin3).help("Sıradan çıkar")
                                 VStack(alignment: .trailing, spacing: 2) {
-                                    Text(x.metin).font(.system(size: 12.5)).foregroundColor(.white.opacity(0.75))
+                                    Text(x.metin).font(.system(size: 12.5)).foregroundColor(TR.metin2)
                                         .padding(.horizontal, 10).padding(.vertical, 7)
-                                        .background(RoundedRectangle(cornerRadius: 12).fill(Color.blue.opacity(0.22)))
-                                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                                        .background(RoundedRectangle(cornerRadius: 12).fill(TR.kullaniciBalon.opacity(0.10)))
+                                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(TR.vurgu.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
                                     Text(x.kaynak == "telefon" ? "⏳ sırada · telefondan" : x.kaynak == "carplay" ? "⏳ sırada · CarPlay'den" : "⏳ sırada")
-                                        .font(.system(size: 10)).foregroundColor(Color(red: 1, green: 0.78, blue: 0.15))
+                                        .font(.system(size: 10)).foregroundColor(TR.uyari)
                                 }
                             }.id("sira-" + x.id)
                         }
@@ -995,34 +1001,35 @@ struct SohbetGorunum: View {
             if !m.ekler.isEmpty { EkSeridi(m: m) }
             HStack(spacing: 8) {
                 Button { MedyaIslem.dosyaSec(m) } label: { Image(systemName: "paperclip").font(.system(size: 13)) }
-                    .buttonStyle(.plain).foregroundColor(.white.opacity(0.6)).help("Dosya ekle (ya da sohbete sürükle-bırak)")
+                    .buttonStyle(.plain).foregroundColor(TR.metin2).help("Dosya ekle (ya da sohbete sürükle-bırak)")
                 TextField("Yaz bakalım…", text: $yazi, axis: .vertical)
-                    .textFieldStyle(.plain).font(.system(size: 12.5)).foregroundColor(.white)
+                    .textFieldStyle(.plain).font(.system(size: 12.5)).foregroundColor(TR.metin)
                     .lineLimit(1...4)
                     .focused($odak)
                     .onSubmit(gonder)
                 // durdur ayrı küçük düğme; gönder meşgulken de çalışır (mesaj serviste sıraya girer)
                 if m.islem || m.durum == "yaziya_ceviriyor" {
                     Button { m.islemiDurdur() } label: { Image(systemName: "stop.circle").font(.system(size: 14)) }
-                        .buttonStyle(.plain).foregroundColor(.orange).help("Durdur")
+                        .buttonStyle(.plain).foregroundColor(TR.vurgu).help("Durdur")
                 }
                 Button(action: gonder) { Image(systemName: "arrow.up.circle.fill").font(.system(size: 18)) }
-                    .buttonStyle(.plain).foregroundColor(.white.opacity(yazi.isEmpty && !m.eklerHazir ? 0.3 : 0.9))
+                    .buttonStyle(.plain).foregroundColor(TR.vurgu.opacity(yazi.isEmpty && !m.eklerHazir ? 0.35 : 1))
                     .help(m.mesgul ? "Gönder (sıraya girer)" : "Gönder")
             }
             .padding(10)
-            .background(Color.white.opacity(0.07))
+            .background(TR.yuzey)
+            .overlay(alignment: .top) { Rectangle().fill(TR.kenar).frame(height: 1) }
         }
         .frame(width: SOHBET.width, height: SOHBET.height)
-        .background(ZStack { GorselEfekt(); Color.black.opacity(0.45) })
+        .background(TR.zemin)
         .clipShape(RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.white.opacity(0.12), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(TR.kenarKoyu, lineWidth: 1))
         .overlay {
             if surukleniyor {
-                RoundedRectangle(cornerRadius: 18).stroke(Color.orange, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
-                    .background(RoundedRectangle(cornerRadius: 18).fill(Color.black.opacity(0.35)))
+                RoundedRectangle(cornerRadius: 18).stroke(TR.vurgu, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                    .background(RoundedRectangle(cornerRadius: 18).fill(TR.zemin.opacity(0.85)))
                     .overlay(Label("Bırak, Paşam'a gönderilecek", systemImage: "tray.and.arrow.down")
-                        .font(.system(size: 13, weight: .semibold)).foregroundColor(.white))
+                        .font(.system(size: 13, weight: .semibold)).foregroundColor(TR.vurguMetin))
                     .allowsHitTesting(false)
             }
         }
@@ -1049,7 +1056,7 @@ struct SecenekGruplari: View {
                     if coklu && !g.soru.isEmpty {
                         Text((g.cevap != nil || sec[gi] != nil ? "✓ " : "\(gi + 1). ") + g.soru)
                             .font(.system(size: 10.5, weight: .semibold)).lineLimit(2)
-                            .foregroundColor(.white.opacity(g.cevap != nil ? 0.4 : 0.7))
+                            .foregroundColor(g.cevap != nil ? TR.metin3 : TR.metin2)
                     }
                     HStack(spacing: 5) {
                         ForEach(g.secenekler, id: \.self) { x in
@@ -1057,10 +1064,10 @@ struct SecenekGruplari: View {
                             let bu = g.cevap == x || (!cevapli && sec[gi] == x)
                             Button { m.secenekSec(mesaj.id, gi, x) } label: {
                                 Text((bu ? "✓ " : "") + x).font(.system(size: 11.5, weight: .semibold))
-                                    .foregroundColor(.white.opacity(cevapli && !bu ? 0.45 : 1))
+                                    .foregroundColor(bu ? TR.ustuneMetin : cevapli ? TR.metin3 : TR.vurguMetin)
                                     .padding(.horizontal, 10).padding(.vertical, 5)
-                                    .background(Capsule().fill(bu ? Color.green.opacity(0.75) : cevapli ? Color.white.opacity(0.05) : Color.blue.opacity(0.45)))
-                                    .overlay(Capsule().stroke(Color.white.opacity(cevapli && !bu ? 0.12 : 0.3), lineWidth: 1))
+                                    .background(Capsule().fill(bu ? TR.basari : cevapli ? TR.yuzey2 : TR.yuzey))
+                                    .overlay(Capsule().stroke(bu ? Color.clear : cevapli ? TR.kenar : TR.vurgu, lineWidth: 1))
                             }.buttonStyle(.plain).disabled(cevapli)
                         }
                     }
@@ -1069,9 +1076,9 @@ struct SecenekGruplari: View {
             if coklu && !secilen.isEmpty && secilen.count < acik.count {
                 Button { m.secenekGonder(mesaj.id, secilen.map { ($0, sec[$0]!) }) } label: {
                     Text("Seçilenleri gönder (\(secilen.count)/\(acik.count))").font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(Color(red: 0.58, green: 0.77, blue: 0.99))
+                        .foregroundColor(TR.ustuneMetin)
                         .padding(.horizontal, 10).padding(.vertical, 4)
-                        .overlay(Capsule().stroke(Color.blue.opacity(0.8), lineWidth: 1))
+                        .background(Capsule().fill(TR.vurgu))
                 }.buttonStyle(.plain)
             }
         }
@@ -1085,11 +1092,11 @@ struct FazSatiri: View {
     let metin: String
     var renk: Color {
         switch faz {
-        case "dinliyor": return Color(red: 0.25, green: 0.85, blue: 1)
-        case "arac": return Color(red: 0.65, green: 0.55, blue: 0.98)
-        case "yaziyor": return Color(red: 0.29, green: 0.87, blue: 0.5)
-        case "konusuyor": return Color(red: 1, green: 0.3, blue: 0.12)
-        default: return Color(red: 1, green: 0.78, blue: 0.15)
+        case "dinliyor": return TR.bilgi
+        case "arac": return TR.mor
+        case "yaziyor": return TR.basariAcik
+        case "konusuyor": return TR.vurgu
+        default: return TR.uyariAcik
         }
     }
     var body: some View {
@@ -1100,7 +1107,7 @@ struct FazSatiri: View {
                     .scaleEffect(0.8 + 0.35 * p).opacity(0.35 + 0.65 * p)
                     .shadow(color: renk.opacity(0.8 * p), radius: 3 * p)
             }.frame(width: 9, height: 9)
-            Text(metin).font(.system(size: 11)).foregroundColor(.white.opacity(0.6)).lineLimit(1).truncationMode(.tail)
+            Text(metin).font(.system(size: 11)).foregroundColor(TR.metin2).lineLimit(1).truncationMode(.tail)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 12).padding(.vertical, 4)
@@ -1115,19 +1122,19 @@ struct AjanSeridi: View {
             TimelineView(.animation) { z in
                 let t = z.date.timeIntervalSinceReferenceDate
                 let p = 0.5 + 0.5 * sin(t * 4)
-                Circle().fill(Color(red: 0.2, green: 1, blue: 0.4))
+                Circle().fill(TR.basariAcik)
                     .frame(width: 8, height: 8)
                     .opacity(0.25 + 0.75 * p)
                     .shadow(color: Color.green.opacity(0.9 * p), radius: 4 * p)
             }.frame(width: 10, height: 10)
             Text("\(adlar.count) ajan çalışıyor")
-                .font(.system(size: 11, weight: .semibold)).foregroundColor(.white.opacity(0.85))
+                .font(.system(size: 11, weight: .semibold)).foregroundColor(TR.metin)
             Text(adlar.joined(separator: ", "))
-                .font(.system(size: 10.5)).foregroundColor(.white.opacity(0.5)).lineLimit(1).truncationMode(.tail)
+                .font(.system(size: 10.5)).foregroundColor(TR.metin3).lineLimit(1).truncationMode(.tail)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 12).padding(.vertical, 5)
-        .background(Color.green.opacity(0.08))
+        .background(TR.basariAcik.opacity(0.12))
     }
 }
 
@@ -1149,7 +1156,7 @@ struct AjanListesi: View {
 
     @ViewBuilder func satir(_ a: AjanOzet) -> some View {
         HStack(alignment: .top, spacing: 8) {
-            Circle().fill(a.aktif ? Color(red: 0.2, green: 1, blue: 0.4) : Color.white.opacity(0.25))
+            Circle().fill(a.aktif ? TR.basariAcik : TR.kenarKoyu)
                 .frame(width: 7, height: 7).padding(.top, 4)
             if duzenlenen == a.id {
                 TextField("Ajan adı", text: $yeniAd)
@@ -1158,21 +1165,21 @@ struct AjanListesi: View {
                     .onSubmit { kaydet(a.id) }
                     .onExitCommand { duzenlenen = nil }
                 Button { kaydet(a.id) } label: { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)) }
-                    .buttonStyle(.plain).foregroundColor(.green).help("Kaydet")
+                    .buttonStyle(.plain).foregroundColor(TR.basari).help("Kaydet")
                 Button { duzenlenen = nil } label: { Image(systemName: "xmark").font(.system(size: 11)) }
-                    .buttonStyle(.plain).foregroundColor(.white.opacity(0.6)).help("Vazgeç")
+                    .buttonStyle(.plain).foregroundColor(TR.metin2).help("Vazgeç")
             } else {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 4) {
                         Text(a.ad).font(.system(size: 12, weight: a.adVerildi ? .semibold : .regular))
-                            .foregroundColor(.white).lineLimit(1)
-                        if a.adVerildi { Image(systemName: "pin.fill").font(.system(size: 8)).foregroundColor(.white.opacity(0.4)) }
+                            .foregroundColor(TR.metin).lineLimit(1)
+                        if a.adVerildi { Image(systemName: "pin.fill").font(.system(size: 8)).foregroundColor(TR.vurgu) }
                     }
                     Text("\(a.aktif ? "çalışıyor" : "bitti") · \(Self.bicim.string(from: Date(timeIntervalSince1970: a.son)))\(a.klasor.isEmpty ? "" : " · \(a.klasor)")\(a.modelEfor.isEmpty ? "" : " · \(a.modelEfor)")")
-                        .font(.system(size: 10)).foregroundColor(a.aktif ? .green.opacity(0.8) : .white.opacity(0.45))
+                        .font(.system(size: 10)).foregroundColor(a.aktif ? TR.basari : TR.metin3)
                     let ozet = a.ozet.isEmpty ? a.konu : a.ozet
                     if !ozet.isEmpty {
-                        Text(ozet).font(.system(size: 10.5)).foregroundColor(.white.opacity(0.6)).lineLimit(2)
+                        Text(ozet).font(.system(size: 10.5)).foregroundColor(TR.metin2).lineLimit(2)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1183,44 +1190,45 @@ struct AjanListesi: View {
                 }
                 if silinecek == a.id {
                     Button("Sil") { m.ajanSil(a.id); silinecek = nil }.buttonStyle(.plain)
-                        .font(.system(size: 11, weight: .bold)).foregroundColor(.red)
+                        .font(.system(size: 11, weight: .bold)).foregroundColor(TR.hata)
                     Button("Vazgeç") { silinecek = nil }.buttonStyle(.plain)
-                        .font(.system(size: 11)).foregroundColor(.white.opacity(0.6))
+                        .font(.system(size: 11)).foregroundColor(TR.metin2)
                 } else {
                     if a.arsiv {
                         Button { m.ajanArsiv(a.id, false) } label: { Image(systemName: "arrow.uturn.backward").font(.system(size: 11)) }
-                            .buttonStyle(.plain).foregroundColor(.white.opacity(0.55)).help("Arşivden geri getir")
+                            .buttonStyle(.plain).foregroundColor(TR.metin2).help("Arşivden geri getir")
                     }
                     Button { m.ajanKilit(a.id, !a.kilitli) } label: { Image(systemName: a.kilitli ? "lock.fill" : "lock.open").font(.system(size: 11)) }
-                        .buttonStyle(.plain).foregroundColor(a.kilitli ? .orange : .white.opacity(0.45))
+                        .buttonStyle(.plain).foregroundColor(a.kilitli ? TR.vurgu : TR.metin3)
                         .help(a.kilitli ? "Kilidi aç" : "Kilitle (otomatik temizlenmesin)")
                     Button { duzenle(a) } label: { Image(systemName: "pencil").font(.system(size: 11)) }
-                        .buttonStyle(.plain).foregroundColor(.white.opacity(0.45)).help("Yeniden adlandır")
+                        .buttonStyle(.plain).foregroundColor(TR.metin3).help("Yeniden adlandır")
                     if !a.aktif {
                         Button { silinecek = a.id } label: { Image(systemName: "trash").font(.system(size: 11)) }
-                            .buttonStyle(.plain).foregroundColor(.white.opacity(0.45)).help("Sil (Çöp Kutusu'na)")
+                            .buttonStyle(.plain).foregroundColor(TR.metin3).help("Sil (Çöp Kutusu'na)")
                     }
                 }
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(a.aktif ? 0.12 : 0.07)))
+        .background(RoundedRectangle(cornerRadius: 10).fill(TR.yuzey)
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(a.aktif ? TR.basariAcik.opacity(0.6) : TR.kenar, lineWidth: 1)))
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Ajanlar · en son kullanılan üstte")
-                    .font(.system(size: 11, weight: .semibold)).foregroundColor(.white.opacity(0.5))
+                    .font(.system(size: 11, weight: .semibold)).foregroundColor(TR.metin3)
                 if m.ajanListesi.isEmpty {
-                    Text("Henüz ajan yok.").font(.system(size: 11)).foregroundColor(.white.opacity(0.4))
+                    Text("Henüz ajan yok.").font(.system(size: 11)).foregroundColor(TR.metin3)
                 }
                 ForEach(m.ajanListesi) { satir($0) }
                 if !m.arsivdekiler.isEmpty {
                     Button { arsivAcik.toggle() } label: {
                         Label("Arşiv (\(m.arsivdekiler.count))", systemImage: arsivAcik ? "chevron.down" : "chevron.right")
                             .font(.system(size: 11, weight: .semibold))
-                    }.buttonStyle(.plain).foregroundColor(.white.opacity(0.5)).padding(.top, 6)
+                    }.buttonStyle(.plain).foregroundColor(TR.metin2).padding(.top, 6)
                     .help("3 günden uzun kullanılmayan, adı verilmemiş ajanlar")
                     if arsivAcik { ForEach(m.arsivdekiler) { satir($0) } }
                 }
@@ -1293,6 +1301,7 @@ func panelYap(_ r: NSRect) -> Panel {
     let p = Panel(contentRect: r, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     p.isOpaque = false
     p.backgroundColor = .clear
+    p.appearance = NSAppearance(named: .aqua)   // açık kağıt teması: sistem karanlık olsa da kontroller açık
     p.hasShadow = true
     p.level = .popUpMenu
     p.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]

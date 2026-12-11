@@ -13,6 +13,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder, type AudioMode } from 'expo-audio';
 import { MedyaBalon, medyaAdresi, type MedyaOge } from './Medya';
+import { T, golgeStil } from './tema';
 
 export type NotDurum = 'bekliyor' | 'yapiliyor' | 'yapildi';
 export type Not = { id: string; metin: string; durum: NotDurum; zaman: number; medya?: MedyaOge | null; kaynak?: string };
@@ -20,7 +21,7 @@ export type NotBaslik = { id: string; ad: string; zaman: number; notlar: Not[] }
 
 const SIRA: NotDurum[] = ['bekliyor', 'yapiliyor', 'yapildi'];
 const YAZI: Record<NotDurum, string> = { bekliyor: 'Bekliyor', yapiliyor: 'Yapılıyor', yapildi: 'Yapıldı' };
-const RENK: Record<NotDurum, string> = { bekliyor: '#fbbf24', yapiliyor: '#60a5fa', yapildi: '#4ade80' };
+const RENK: Record<NotDurum, string> = { bekliyor: T.uyariAcik, yapiliyor: '#3B82F6', yapildi: T.basariAcik };
 const sonraki = (d: NotDurum) => SIRA[(SIRA.indexOf(d) + 1) % SIRA.length];
 
 type Bekleyen = { anahtar: string; uri: string; ad: string; tur: string; yuzde: number };
@@ -247,7 +248,7 @@ export function NotDefteri({ adres, basliklar, gonder, medyaAc, susturt, sesAyar
     // eslint-disable-next-line react-hooks/exhaustive-deps
     []);
 
-  if (veri === null) return <ActivityIndicator style={{ marginTop: 40 }} color="#aaa" />;
+  if (veri === null) return <ActivityIndicator style={{ marginTop: 40 }} color={T.metin3} />;
 
   // ---------------- başlık listesi ----------------
   if (!baslik) {
@@ -364,28 +365,28 @@ export function NotDefteri({ adres, basliklar, gonder, medyaAc, susturt, sesAyar
       <View style={st.alt}>
         {kayitta ? (
           <>
-            <Pressable style={[st.yuvarlak, { backgroundColor: '#2a2a2e' }]} onPress={() => kayitBitir(false)} hitSlop={6}>
+            <Pressable style={[st.yuvarlak, { backgroundColor: T.yuzey2, borderWidth: 1, borderColor: T.kenar }]} onPress={() => kayitBitir(false)} hitSlop={6}>
               <Ikon ad="kapat" boyut={22} />
             </Pressable>
             <View style={st.kayitCubuk}>
               <View style={st.kayitNokta} />
               <Text style={st.kayitYazi}>Sesli not · {Math.floor(kayitSure / 60)}:{String(kayitSure % 60).padStart(2, '0')}</Text>
             </View>
-            <Pressable style={[st.yuvarlak, { backgroundColor: '#22c55e' }]} onPress={() => kayitBitir(true)} hitSlop={6}>
-              <Ikon ad="onay" boyut={24} />
+            <Pressable style={[st.yuvarlak, { backgroundColor: T.basariAcik }]} onPress={() => kayitBitir(true)} hitSlop={6}>
+              <Ikon ad="onay" boyut={24} renk={T.ustuneMetin} />
             </Pressable>
           </>
         ) : (
           <>
-            <Pressable style={st.arti} onPress={ekSec} hitSlop={6} accessibilityLabel="Medya ekle"><Ikon ad="arti" boyut={26} renk="#aaa" /></Pressable>
+            <Pressable style={st.arti} onPress={ekSec} hitSlop={6} accessibilityLabel="Medya ekle"><Ikon ad="arti" boyut={26} renk={T.metin2} /></Pressable>
             <TextInput style={st.girdi} value={yazi} onChangeText={setYazi} placeholder="Not yaz…"
-              placeholderTextColor="#777" multiline />
+              placeholderTextColor={T.metin3} multiline />
             {yazi.trim() ? (
-              <Pressable style={[st.yuvarlak, { backgroundColor: '#3b82f6' }]} onPress={metinGonder} accessibilityLabel="Notu gönder">
-                <Ikon ad="gonder" boyut={24} />
+              <Pressable style={[st.yuvarlak, { backgroundColor: T.vurgu }]} onPress={metinGonder} accessibilityLabel="Notu gönder">
+                <Ikon ad="gonder" boyut={24} renk={T.ustuneMetin} />
               </Pressable>
             ) : (
-              <Pressable style={[st.yuvarlak, { backgroundColor: '#2a2a2e' }]} onPress={kayitBasla} hitSlop={6} accessibilityLabel="Sesli not kaydet">
+              <Pressable style={[st.yuvarlak, { backgroundColor: T.yuzey2, borderWidth: 1, borderColor: T.kenar }]} onPress={kayitBasla} hitSlop={6} accessibilityLabel="Sesli not kaydet">
                 <Ikon ad="mikrofon" boyut={22} />
               </Pressable>
             )}
@@ -397,40 +398,40 @@ export function NotDefteri({ adres, basliklar, gonder, medyaAc, susturt, sesAyar
 }
 
 const st = StyleSheet.create({
-  bolum: { color: '#888', fontSize: 13, fontWeight: '600', marginTop: 4 },
-  bos: { color: '#666', fontSize: 15, textAlign: 'center', marginTop: 40, marginHorizontal: 24, lineHeight: 21 },
-  yeniBaslik: { padding: 13, borderRadius: 12, borderWidth: 1, borderColor: 'rgba(59,130,246,0.5)', backgroundColor: 'rgba(59,130,246,0.12)', alignItems: 'center' },
-  yeniBaslikYazi: { color: '#93c5fd', fontSize: 15, fontWeight: '700' },
-  satir: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.07)' },
-  satirAd: { color: '#fff', fontSize: 15, fontWeight: '600' },
-  satirAlt: { color: '#888', fontSize: 12, marginTop: 2 },
+  bolum: { color: T.metin2, fontSize: 13, fontWeight: '600', marginTop: 4 },
+  bos: { color: T.metin3, fontSize: 15, textAlign: 'center', marginTop: 40, marginHorizontal: 24, lineHeight: 21 },
+  yeniBaslik: { padding: 13, borderRadius: 12, borderWidth: 1, borderColor: 'rgba(243,99,24,0.45)', backgroundColor: T.vurguAcik, alignItems: 'center' },
+  yeniBaslikYazi: { color: T.vurguMetin, fontSize: 15, fontWeight: '700' },
+  satir: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 12, backgroundColor: T.yuzey, borderWidth: 1, borderColor: T.kenar, ...golgeStil },
+  satirAd: { color: T.metin, fontSize: 15, fontWeight: '600' },
+  satirAlt: { color: T.metin3, fontSize: 12, marginTop: 2 },
   sayac: { minWidth: 22, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 10, alignItems: 'center' },
   sayacYazi: { fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  ok: { color: '#777', fontSize: 22, fontWeight: '300' },
+  ok: { color: T.metin3, fontSize: 22, fontWeight: '300' },
   ust: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#333' },
-  geri: { color: '#aaa', fontSize: 32, fontWeight: '300', lineHeight: 34 },
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: T.kenar },
+  geri: { color: T.metin2, fontSize: 32, fontWeight: '300', lineHeight: 34 },
   balonSatir: { alignItems: 'flex-end', paddingLeft: 40 },
-  balon: { backgroundColor: 'rgba(59,130,246,0.28)', borderRadius: 16, borderLeftWidth: 4, paddingHorizontal: 12, paddingVertical: 8, maxWidth: '100%' },
-  medyaKap: { borderRadius: 18, borderWidth: 2, overflow: 'hidden', backgroundColor: 'rgba(59,130,246,0.18)' },
-  yukleniyor: { flexDirection: 'row', alignItems: 'center', gap: 10, borderLeftColor: '#555' },
-  metin: { color: '#fff', fontSize: 16, lineHeight: 22 },
-  bittiMetin: { color: 'rgba(255,255,255,0.55)', textDecorationLine: 'line-through' },
-  link: { color: '#7dd3fc', textDecorationLine: 'underline' },
+  balon: { backgroundColor: T.yuzey, ...golgeStil, borderRadius: 16, borderLeftWidth: 4, paddingHorizontal: 12, paddingVertical: 8, maxWidth: '100%' },
+  medyaKap: { borderRadius: 18, borderWidth: 2, overflow: 'hidden', backgroundColor: T.yuzey2 },
+  yukleniyor: { flexDirection: 'row', alignItems: 'center', gap: 10, borderLeftColor: T.kenarKoyu },
+  metin: { color: T.metin, fontSize: 16, lineHeight: 22 },
+  bittiMetin: { color: T.metin3, textDecorationLine: 'line-through' },
+  link: { color: T.bilgi, textDecorationLine: 'underline' },
   altSatir: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 6, paddingHorizontal: 2, paddingBottom: 2 },
   etiket: { flexDirection: 'row', alignItems: 'center', gap: 5, borderWidth: 1, borderRadius: 10, paddingHorizontal: 7, paddingVertical: 2, marginLeft: 4 },
   etiketNokta: { width: 7, height: 7, borderRadius: 4 },
   etiketYazi: { fontSize: 12, fontWeight: '700' },
-  saat: { color: 'rgba(255,255,255,0.45)', fontSize: 11, fontVariant: ['tabular-nums'], marginRight: 6 },
+  saat: { color: T.metin3, fontSize: 11, fontVariant: ['tabular-nums'], marginRight: 6 },
   // yazma şeridi sohbetteki gibi: zeminle aynı, yazı kutusu kenarlıklı ve yuvarlak köşeli
   alt: { flexDirection: 'row', alignItems: 'flex-end', gap: 10, padding: 10 },
-  girdi: { flex: 1, color: '#fff', fontSize: 16, maxHeight: 120, minHeight: 46, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12,
-    backgroundColor: '#1c1c20', borderRadius: 23, borderWidth: 1, borderColor: '#3a3a42' },
+  girdi: { flex: 1, color: T.metin, fontSize: 16, maxHeight: 120, minHeight: 46, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12,
+    backgroundColor: T.yuzey, borderRadius: 23, borderWidth: 1, borderColor: T.kenarKoyu },
   yuvarlak: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
-  ikon: { color: '#fff', fontSize: 20 },
+  ikon: { color: T.metin, fontSize: 20 },
   arti: { width: 36, height: 46, alignItems: 'center', justifyContent: 'center' },
-  artiYazi: { color: '#aaa', fontSize: 26, fontWeight: '300' },
-  kayitCubuk: { flex: 1, height: 46, borderRadius: 23, backgroundColor: 'rgba(64,217,255,0.12)', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
-  kayitNokta: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#ef4444' },
-  kayitYazi: { color: '#e5e5e5', fontSize: 15, fontWeight: '600' },
+  artiYazi: { color: T.metin2, fontSize: 26, fontWeight: '300' },
+  kayitCubuk: { flex: 1, height: 46, borderRadius: 23, backgroundColor: T.vurguAcik, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  kayitNokta: { width: 10, height: 10, borderRadius: 5, backgroundColor: T.hata },
+  kayitYazi: { color: T.metin, fontSize: 15, fontWeight: '600' },
 });

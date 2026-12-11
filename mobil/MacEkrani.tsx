@@ -22,6 +22,7 @@ import Svg, { Path, Rect } from 'react-native-svg';
 import * as Haptics from 'expo-haptics';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { T } from './tema';
 
 export type EkranDinleyici = ((o: any) => void) | null;
 
@@ -704,7 +705,7 @@ export function MacEkrani({ gonder, dinleyici, bagli, geri, yenidenBaglan }: Pro
   const kareVar = kareler.length > 0;
   const durumYazi = durum === 'acik' ? (fps ? `${fps} kare/sn` : 'canlı') : durum === 'bekliyor' ? 'bağlanıyor…' : 'kapalı';
 
-  const nokta = <View style={[st.nokta, { backgroundColor: durum === 'acik' ? '#4ade80' : durum === 'bekliyor' ? '#facc15' : '#ef4444' }]} />;
+  const nokta = <View style={[st.nokta, { backgroundColor: durum === 'acik' ? T.basariAcik : durum === 'bekliyor' ? T.uyariAcik : T.hata }]} />;
   const sifirla = Math.abs(gor.s - 1) > 0.01 && (
     <Pressable onPress={() => { sonNokta.current = null; setGor(sinirla({ s: 1, x: 0, y: 0 })); }} hitSlop={8}
       style={[st.ustDugme, yatay && st.yuzen]} accessibilityLabel="Yakınlaştırmayı sıfırla">
@@ -713,7 +714,7 @@ export function MacEkrani({ gonder, dinleyici, bagli, geri, yenidenBaglan }: Pro
   );
   const klavyeDugme = (
     <Pressable onPress={klavyeDegistir} hitSlop={8} style={[st.ustDugme, yatay && st.yuzen, klavye && st.ustDugmeAcik]} accessibilityLabel="Klavye">
-      <KlavyeSimge renk={klavye ? '#fff' : '#bbb'} />
+      <KlavyeSimge renk={klavye ? T.ustuneMetin : T.metin2} />
     </Pressable>
   );
 
@@ -761,7 +762,7 @@ export function MacEkrani({ gonder, dinleyici, bagli, geri, yenidenBaglan }: Pro
               </>
             ) : (
               <>
-                <ActivityIndicator color="#aaa" />
+                <ActivityIndicator color="#d8d0c6" />
                 <Text style={st.ortaYazi}>{bagli ? 'Mac ekranı açılıyor…' : 'Paşam\'a bağlanılıyor…'}</Text>
               </>
             )}
@@ -801,7 +802,7 @@ export function MacEkrani({ gonder, dinleyici, bagli, geri, yenidenBaglan }: Pro
       {klavye && (
         <View style={st.tuslar}>
           {([['esc', 'esc'], ['tab', '⇥'], ['sol', '←'], ['yukari', '↑'], ['asagi', '↓'], ['sag', '→'], ['sil', '⌫'], ['enter', '⏎']] as const).map(([ad, yazi]) => (
-            <Pressable key={ad} onPress={() => tus(ad)} style={({ pressed }) => [st.tus, pressed && { backgroundColor: '#3a3a42' }]}
+            <Pressable key={ad} onPress={() => tus(ad)} style={({ pressed }) => [st.tus, pressed && { backgroundColor: T.yuzey3 }]}
               accessibilityLabel={ad}>
               <Text style={st.tusYazi}>{yazi}</Text>
             </Pressable>
@@ -820,25 +821,25 @@ export function MacEkrani({ gonder, dinleyici, bagli, geri, yenidenBaglan }: Pro
 
 const st = StyleSheet.create({
   ust: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#333' },
-  geri: { color: '#aaa', fontSize: 32, fontWeight: '300', lineHeight: 34 },
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: T.kenar },
+  geri: { color: T.metin2, fontSize: 32, fontWeight: '300', lineHeight: 34 },
   nokta: { width: 9, height: 9, borderRadius: 5 },
-  ad: { color: '#fff', fontSize: 17, fontWeight: '700' },
-  durum: { color: '#888', fontSize: 12, fontVariant: ['tabular-nums'] },
+  ad: { color: T.metin, fontSize: 17, fontWeight: '700' },
+  durum: { color: T.metin3, fontSize: 12, fontVariant: ['tabular-nums'] },
   ustDugme: { minWidth: 40, height: 34, borderRadius: 10, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.08)' },
-  ustDugmeAcik: { backgroundColor: 'rgba(59,130,246,0.6)' },
-  ustDugmeYazi: { color: '#ddd', fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
+    backgroundColor: T.yuzey2 },
+  ustDugmeAcik: { backgroundColor: T.vurgu },
+  ustDugmeYazi: { color: T.metin2, fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
   alan: { flex: 1, backgroundColor: '#000', overflow: 'hidden' },
   yuzenSatir: { position: 'absolute', top: 8, left: 8, right: 8, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  yuzen: { backgroundColor: 'rgba(20,20,24,0.72)', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.18)' },
+  yuzen: { backgroundColor: 'rgba(253,251,249,0.88)', borderWidth: StyleSheet.hairlineWidth, borderColor: T.kenarKoyu },
   yuzenDurum: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 34, borderRadius: 10, paddingHorizontal: 10 },
   kare: { position: 'absolute' },
   isaret: { position: 'absolute', width: 32, height: 32, borderRadius: 16, borderWidth: 2.5, backgroundColor: 'rgba(255,255,255,0.15)' },
   orta: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', gap: 14, padding: 24 },
-  ortaYazi: { color: '#aaa', fontSize: 15, textAlign: 'center' },
-  dugme: { backgroundColor: '#3b82f6', borderRadius: 12, paddingHorizontal: 18, paddingVertical: 11 },
-  dugmeYazi: { color: '#fff', fontSize: 15, fontWeight: '600' },
+  ortaYazi: { color: '#d8d0c6', fontSize: 15, textAlign: 'center' },
+  dugme: { backgroundColor: T.vurgu, borderRadius: 12, paddingHorizontal: 18, paddingVertical: 11 },
+  dugmeYazi: { color: T.ustuneMetin, fontSize: 15, fontWeight: '600' },
   serit: { position: 'absolute', left: 10, right: 10, top: 10, backgroundColor: 'rgba(30,30,34,0.92)', borderRadius: 10, padding: 10 },
   seritYazi: { color: '#fbbf24', fontSize: 13, textAlign: 'center' },
   rozet: { position: 'absolute', alignSelf: 'center', top: '42%', backgroundColor: 'rgba(0,0,0,0.75)', borderRadius: 14,
@@ -846,9 +847,9 @@ const st = StyleSheet.create({
   rozetYazi: { color: '#fff', fontSize: 16, fontWeight: '700' },
   ipucu: { position: 'absolute', left: 10, right: 10, bottom: 10, backgroundColor: 'rgba(20,20,24,0.88)', borderRadius: 10, padding: 9 },
   ipucuYazi: { color: '#cfcfd4', fontSize: 12, lineHeight: 17, textAlign: 'center' },
-  tuslar: { flexDirection: 'row', gap: 6, paddingHorizontal: 8, paddingVertical: 7, backgroundColor: '#18181c',
-    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#333' },
-  tus: { flex: 1, height: 38, borderRadius: 8, backgroundColor: '#26262c', alignItems: 'center', justifyContent: 'center' },
-  tusYazi: { color: '#fff', fontSize: 15, fontWeight: '600' },
+  tuslar: { flexDirection: 'row', gap: 6, paddingHorizontal: 8, paddingVertical: 7, backgroundColor: T.zemin,
+    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: T.kenar },
+  tus: { flex: 1, height: 38, borderRadius: 8, backgroundColor: T.yuzey, borderWidth: StyleSheet.hairlineWidth, borderColor: T.kenarKoyu, alignItems: 'center', justifyContent: 'center' },
+  tusYazi: { color: T.metin, fontSize: 15, fontWeight: '600' },
   gizliGirdi: { position: 'absolute', left: -100, bottom: 0, width: 10, height: 10, opacity: 0 },
 });

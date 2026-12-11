@@ -36,6 +36,7 @@ import {
   AudioModule, RecordingPresets, createAudioPlayer, setAudioModeAsync, setIsAudioActiveAsync, useAudioRecorder,
   type AudioPlayer,
 } from 'expo-audio';
+import { T, golgeStil } from './tema';
 
 // WhatsApp taslağı: dokununca WhatsApp o sohbette mesaj yazılı açılır; göndermeyi kullanıcı yapar
 type Baglanti = { id: string; tur: string; kisi: string; numara: string; url: string; metin: string; not?: string };
@@ -219,8 +220,8 @@ const DUSUNCE: Record<string, string> = {
   yaziya_ceviriyor: 'Ne dedin, bir bakayım…', dusunuyor: 'Düşünüyorum patron…',
 };
 const DURUM_RENGI: Record<string, string> = {
-  bekliyor: '#4ade80', dinliyor: '#40d9ff', yaziya_ceviriyor: '#ffc726', dusunuyor: '#ffc726',
-  konusuyor: '#ff4d1f', baglaniyor: '#8c8c8c', kopuk: '#ef4444',
+  bekliyor: T.basariAcik, dinliyor: '#0891B2', yaziya_ceviriyor: '#D97706', dusunuyor: '#D97706',
+  konusuyor: T.vurgu, baglaniyor: T.metin3, kopuk: T.hata,
 };
 
 function adresCoz(kod: string): string | null {
@@ -419,7 +420,7 @@ function Daktilo({ id, metin: m, style, menu }: { id: string; metin?: string; st
 }
 
 // ---------------- ajan şeridi: yanıp sönen yeşil ışık ----------------
-function YanipSonen({ renk = '#33ff66' }: { renk?: string }) {
+function YanipSonen({ renk = T.basariAcik }: { renk?: string }) {
   const p = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     const a = Animated.loop(Animated.sequence([
@@ -468,7 +469,7 @@ function DurumSatiri({ faz, metin }: { faz: string; metin: string }) {
     a.start();
     return () => a.stop();
   }, [p]);
-  const renk = FAZ_RENGI[faz] ?? '#ffc726';
+  const renk = FAZ_RENGI[faz] ?? '#D97706';
   return (
     <View style={s.fazSatir} accessibilityLabel={`Paşam: ${metin}`}>
       <Animated.View style={[s.fazNokta, { backgroundColor: renk, shadowColor: renk,
@@ -479,7 +480,7 @@ function DurumSatiri({ faz, metin }: { faz: string; metin: string }) {
   );
 }
 const FAZ_RENGI: Record<string, string> = {
-  dinliyor: '#40d9ff', yaziya_ceviriyor: '#ffc726', dusunuyor: '#ffc726', arac: '#a78bfa', yaziyor: '#4ade80', konusuyor: '#ff4d1f',
+  dinliyor: '#0891B2', yaziya_ceviriyor: '#D97706', dusunuyor: '#D97706', arac: T.mor, yaziyor: T.basariAcik, konusuyor: T.vurgu,
 };
 
 function AjanSeridi({ adlar, ac }: { adlar: string[]; ac: () => void }) {
@@ -517,13 +518,13 @@ function Kurulum({ kaydet }: { kaydet: (adres: string) => void }) {
         Mac'teki Paşam'a bağlanmak için bağlantı kodu gerekiyor. Telefonda Tailscale açık olmalı. En kolayı: Mac'teki Paşam kurulum penceresindeki karekodu iPhone kamerasıyla okut.
       </Text>
       <TextInput style={s.kodKutusu} value={kod} onChangeText={setKod} placeholder="wss://…?jeton=…"
-        placeholderTextColor="#666" autoCapitalize="none" autoCorrect={false} multiline />
+        placeholderTextColor={T.metin3} autoCapitalize="none" autoCorrect={false} multiline />
       <Pressable style={s.dugme} onPress={async () => { const t = await Clipboard.getStringAsync(); setKod(t); dene(t); }}>
         <Text style={s.dugmeYazi}>Panodan yapıştır ve bağlan</Text>
       </Pressable>
       {kod.length > 0 && (
         <Pressable style={[s.dugme, s.dugmeIkincil]} onPress={() => dene(kod)}>
-          <Text style={s.dugmeYazi}>Bağlan</Text>
+          <Text style={[s.dugmeYazi, { color: T.metin }]}>Bağlan</Text>
         </Pressable>
       )}
     </View>
@@ -1382,7 +1383,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         {gruplar.map((g, gi) => (
           <View key={gi} style={{ gap: 6 }}>
             {coklu && !!g.soru && (
-              <Text style={[s.secenekSoru, g.cevap ? { color: '#6b6b70' } : null]} numberOfLines={2}>
+              <Text style={[s.secenekSoru, g.cevap ? { color: T.metin3 } : null]} numberOfLines={2}>
                 {g.cevap || sec[gi] !== undefined ? '✓ ' : `${gi + 1}. `}{g.soru}
               </Text>
             )}
@@ -1393,7 +1394,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
                   <Pressable key={x} disabled={cevapli} accessibilityLabel={x} accessibilityState={{ selected: bu, disabled: cevapli }}
                     style={({ pressed }) => [s.secenek, bu && s.secenekSecili, cevapli && !bu && s.secenekSonuk, pressed && { opacity: 0.6 }]}
                     onPress={() => secenekSec(item, gi, x)}>
-                    <Text style={[s.secenekYazi, cevapli && !bu && { color: '#8a8a90' }]}>{bu ? '✓ ' : ''}{x}</Text>
+                    <Text style={[s.secenekYazi, bu && { color: T.ustuneMetin }, cevapli && !bu && { color: T.metin3 }]}>{bu ? '✓ ' : ''}{x}</Text>
                   </Pressable>
                 );
               })}
@@ -1439,7 +1440,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
             accessibilityLabel={okunanId === item.id || canliId === item.id || bekleyenId === item.id ? 'Okumayı durdur' : 'Sesli oku'}>
             {okunanId === item.id || canliId === item.id || bekleyenId === item.id
               ? <Ikon ad="durdur" boyut={bekleyenId === item.id ? 12 : 22} renk={IKON_TURUNCU} />
-              : <Ikon ad="hoparlor" boyut={22} renk="#fff" />}
+              : <Ikon ad="hoparlor" boyut={22} renk={IKON_TURUNCU} />}
             {bekleyenId === item.id && <ActivityIndicator size="small" color={IKON_TURUNCU} style={StyleSheet.absoluteFill} />}
           </Pressable>
           </View>
@@ -1457,7 +1458,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
       return (
         <View style={{ alignItems: 'flex-start', paddingRight: 48 }}>
           <View style={s.waKart}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Ikon ad="sohbet" boyut={16} renk="#22c55e" /><Text style={s.waBaslik}>WhatsApp taslağı · {b.kisi || 'kişiyi sen seç'}</Text></View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Ikon ad="sohbet" boyut={16} renk={T.whatsapp} /><Text style={s.waBaslik}>WhatsApp taslağı · {b.kisi || 'kişiyi sen seç'}</Text></View>
             {!!b.numara && <Text style={s.waNumara}>+{b.numara}</Text>}
             <Text selectable style={s.waMetin}>{b.metin}</Text>
             {!!b.not && <Text style={s.waNot}>{b.not}</Text>}
@@ -1536,10 +1537,10 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
       <View style={[s.sohbetSatir, item.aktif && s.ajanAktifSatir]}>
         <Pressable style={({ pressed }) => [{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 }, pressed && { opacity: 0.6 }]}
           onPress={() => ajanAc(item.id)} onLongPress={() => ajanAdlandir(item)} delayLongPress={400}>
-          {item.aktif ? <YanipSonen /> : <View style={[s.ajanIsik, { backgroundColor: '#555' }]} />}
+          {item.aktif ? <YanipSonen /> : <View style={[s.ajanIsik, { backgroundColor: T.kenarKoyu, shadowOpacity: 0 }]} />}
           <View style={{ flex: 1 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>{item.ad_verildi ? <Ikon ad="sabit" boyut={14} renk={IKON_TURUNCU} /> : null}<Text style={[s.sohbetAd, item.ad_verildi && { fontWeight: '700' }]} numberOfLines={1}>{item.ad}</Text></View>
-            <Text style={[s.sohbetAlt, item.aktif && { color: '#86efac' }]} numberOfLines={1}>
+            <Text style={[s.sohbetAlt, item.aktif && { color: T.basari }]} numberOfLines={1}>
               {item.aktif ? 'Çalışıyor' : 'Bitti'} · {onceYazi(item.son)}{item.klasor && item.klasor !== item.ad ? ` · ${item.klasor}` : ''}{(item.calisma ?? 1) > 1 ? ` · ${item.calisma} görev` : ''}{item.model_efor ? ` · ${item.model_efor}` : ''}
             </Text>
             {!!ozet && <Text style={s.sohbetAlt} numberOfLines={2}>{ozet}</Text>}
@@ -1547,25 +1548,25 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         </Pressable>
         {silinecek === item.id ? (
           <View style={{ flexDirection: 'row', gap: 12 }}>
-            <Pressable onPress={() => ajanSil(item)} hitSlop={8}><Text style={{ color: '#ef4444', fontWeight: '700' }}>Sil</Text></Pressable>
-            <Pressable onPress={() => setSilinecek(null)} hitSlop={8}><Text style={{ color: '#aaa' }}>Vazgeç</Text></Pressable>
+            <Pressable onPress={() => ajanSil(item)} hitSlop={8}><Text style={{ color: T.hata, fontWeight: '700' }}>Sil</Text></Pressable>
+            <Pressable onPress={() => setSilinecek(null)} hitSlop={8}><Text style={{ color: T.metin2 }}>Vazgeç</Text></Pressable>
           </View>
         ) : (
           <View style={{ flexDirection: 'row', gap: 14 }}>
             {item.arsiv && (
               <Pressable onPress={() => ajanArsiv(item, false)} hitSlop={10} accessibilityLabel="Arşivden geri getir">
-                <Ikon ad="geri" boyut={18} renk="#888" />
+                <Ikon ad="geri" boyut={18} renk={T.metin3} />
               </Pressable>
             )}
             <Pressable onPress={() => ajanKilit(item)} hitSlop={10} accessibilityLabel={item.kilitli ? 'Kilidi aç' : 'Kilitle (otomatik temizlenmesin)'}>
-              <Ikon ad={item.kilitli ? 'kilit' : 'kilitacik'} boyut={18} renk={item.kilitli ? IKON_TURUNCU : '#888'} />
+              <Ikon ad={item.kilitli ? 'kilit' : 'kilitacik'} boyut={18} renk={item.kilitli ? IKON_TURUNCU : T.metin3} />
             </Pressable>
             <Pressable onPress={() => ajanAdlandir(item)} hitSlop={10} accessibilityLabel="Ajanı adlandır">
-              <Ikon ad="kalem" boyut={18} renk="#888" />
+              <Ikon ad="kalem" boyut={18} renk={T.metin3} />
             </Pressable>
             {!item.aktif && (
               <Pressable onPress={() => setSilinecek(item.id)} hitSlop={10} accessibilityLabel="Ajanı sil">
-                <Ikon ad="cop" boyut={18} renk="#888" />
+                <Ikon ad="cop" boyut={18} renk={T.metin3} />
               </Pressable>
             )}
           </View>
@@ -1601,7 +1602,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
       <View style={s.menu}>
         <Pressable style={({ pressed }) => [s.menuDugme, pressed && { opacity: 0.7 }]} onPress={notDefteriAc}
           accessibilityLabel="Not defteri">
-          <NotSimge renk="#ffb27a" boy={66} />
+          <NotSimge renk={T.vurgu} boy={66} />
           <Text style={s.menuYazi}>Not defteri</Text>
           <Text style={s.menuAlt}>{notBasliklar ? `${notBasliklar.length} başlık` : ' '}</Text>
         </Pressable>
@@ -1616,21 +1617,21 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         </Pressable>
         <Pressable style={({ pressed }) => [s.menuDugme, pressed && { opacity: 0.7 }]} onPress={macEkraniAc}
           accessibilityLabel="Mac Ekranı">
-          <MacEkraniSimge renk="#7dd3fc" boy={72} />
+          <MacEkraniSimge renk="#4A9FD8" boy={72} />
           <Text style={s.menuYazi}>Mac Ekranı</Text>
           <Text style={s.menuAlt}>Mac'i telefondan yönet</Text>
         </Pressable>
         <Pressable style={({ pressed }) => [s.ayarSatir, pressed && { opacity: 0.7 }]} onPress={() => setAyarAcik(true)}
           accessibilityLabel="Ayarlar">
-          <Ikon ad="disli" boyut={18} renk="#aaa" />
+          <Ikon ad="disli" boyut={18} renk={T.metin2} />
           <Text style={s.ayarSatirYazi}>Ayarlar</Text>
-          <Ikon ad="sag" boyut={14} renk="#666" />
+          <Ikon ad="sag" boyut={14} renk={T.metin3} />
         </Pressable>
       <Modal visible={ayarAcik} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setAyarAcik(false)}>
         <View style={s.ayarSayfa}>
           <View style={s.ayarUst}>
             <Text style={s.ad}>Ayarlar</Text>
-            <Pressable onPress={() => setAyarAcik(false)} hitSlop={12} accessibilityLabel="Ayarları kapat"><Ikon ad="kapat" boyut={22} renk="#aaa" /></Pressable>
+            <Pressable onPress={() => setAyarAcik(false)} hitSlop={12} accessibilityLabel="Ayarları kapat"><Ikon ad="kapat" boyut={22} renk={T.metin2} /></Pressable>
           </View>
           <ScrollView contentContainerStyle={{ gap: 20 }}>
             <CanliAyar />
@@ -1640,7 +1641,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
                   <Text style={s.ayarBaslik}>Sessizlikte otomatik gönder</Text>
                   <Text style={s.ayarAlt}>Sesli mesajda sustuğunda (~1 sn) Paşam kendiliğinden gönderir; onay düğmesi yine çalışır</Text>
                 </View>
-                <Switch value={otoGonder} accessibilityLabel="Sessizlikte otomatik gönder" onValueChange={setOtoGonder} />
+                <Switch trackColor={{ true: T.vurgu, false: T.yuzey3 }} value={otoGonder} accessibilityLabel="Sessizlikte otomatik gönder" onValueChange={setOtoGonder} />
               </View>
             ) : null}
             {Platform.OS === 'ios' && carplayOzet !== null ? (
@@ -1649,7 +1650,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
                   <Text style={s.ayarBaslik}>CarPlay'de günün özeti</Text>
                   <Text style={s.ayarAlt}>Arabaya binince Paşam özeti geçmeyi önce sorar (günde en çok 3, saatte 1)</Text>
                 </View>
-                <Switch value={carplayOzet} accessibilityLabel="CarPlay'de günün özeti" onValueChange={(v) => {
+                <Switch trackColor={{ true: T.vurgu, false: T.yuzey3 }} value={carplayOzet} accessibilityLabel="CarPlay'de günün özeti" onValueChange={(v) => {
                   setCarplayOzet(v);
                   if (ws.current?.readyState === WebSocket.OPEN) ws.current.send(JSON.stringify({ tip: 'carplay_ozet', acik: v }));
                 }} />
@@ -1713,17 +1714,17 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
             Haptics.selectionAsync();
             if (ws.current?.readyState === WebSocket.OPEN) ws.current.send(JSON.stringify({ tip: 'sessiz', acik: yeni }));
           }}>
-          <SesSimge renk={sessiz ? '#ff6b6b' : '#aaa'} sessiz={sessiz} />
+          <SesSimge renk={sessiz ? T.hata : T.metin2} sessiz={sessiz} />
         </Pressable>
         <Pressable onPress={() => sekme('notlar')} hitSlop={10} accessibilityLabel="Not defteri" style={{ marginLeft: 4 }}>
-          <NotSimge renk={goster === 'notlar' ? '#fff' : '#aaa'} />
+          <NotSimge renk={goster === 'notlar' ? T.vurgu : T.metin2} />
         </Pressable>
         <Pressable onPress={() => sekme('medya')} hitSlop={10} accessibilityLabel="Medya" style={{ marginLeft: 4 }}>
-          <MedyaSimge renk={goster === 'medya' ? '#fff' : '#aaa'} />
+          <MedyaSimge renk={goster === 'medya' ? T.vurgu : T.metin2} />
         </Pressable>
         <Pressable onLongPress={() => Alert.alert('Bağlantıyı unut?', 'Bağlantı kodunu yeniden girmen gerekir.', [
           { text: 'Vazgeç', style: 'cancel' }, { text: 'Unut', style: 'destructive', onPress: cikis }])} hitSlop={8}>
-          <Ikon ad="ayar" boyut={20} renk="#aaa" />
+          <Ikon ad="ayar" boyut={20} renk={T.metin2} />
         </Pressable>
       </View>
 
@@ -1746,7 +1747,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 2 }}>
                 <Pressable onPress={() => setEkran('sohbet')} hitSlop={12}><Text style={s.geri}>‹</Text></Pressable>
                 <Text style={[s.sohbetAd, { flex: 1, fontSize: 22, fontWeight: '800' }]}>Ajanlar</Text>
-                {calisan.length > 0 && <Text style={[s.sohbetAlt, { color: '#86efac' }]}>{calisan.length} çalışıyor</Text>}
+                {calisan.length > 0 && <Text style={[s.sohbetAlt, { color: T.basari }]}>{calisan.length} çalışıyor</Text>}
               </View>
               {calisan.map((a) => (
                 <AjanKarti key={a.id} ad={a.ad} alt={altYazi(a)} ilerleme={a.ilerleme} ac={() => ajanAc(a.id)} uzun={() => ajanMenusu(a)} />
@@ -1766,12 +1767,12 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
               {diger.length > 0 && L.length > diger.length && <Text style={[s.gecmisBaslik, { marginTop: 8 }]}>DAHA ÖNCE</Text>}
             </View>
           }
-          ListEmptyComponent={ajanListesi === null ? <ActivityIndicator color="#888" style={{ marginTop: 30 }} />
+          ListEmptyComponent={ajanListesi === null ? <ActivityIndicator color={T.metin3} style={{ marginTop: 30 }} />
             : L.length ? undefined : <Text style={s.bos}>Henüz ajan yok.</Text>}
           ListFooterComponent={arsivdekiler.length ? (
             <View style={{ gap: 8, marginTop: 8 }}>
               <Pressable onPress={() => setArsivAcik((x) => !x)} hitSlop={8}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}><Ikon ad={arsivAcik ? 'asagi' : 'sag'} boyut={14} renk="#888" /><Text style={s.gecmisBaslik}>Arşiv ({arsivdekiler.length}) · 3 günden eski, adsız ajanlar</Text></View>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}><Ikon ad={arsivAcik ? 'asagi' : 'sag'} boyut={14} renk={T.metin3} /><Text style={s.gecmisBaslik}>Arşiv ({arsivdekiler.length}) · 3 günden eski, adsız ajanlar</Text></View>
               </Pressable>
               {arsivAcik && arsivdekiler.map((item) => <View key={item.id}>{ajanSatiri(item)}</View>)}
             </View>
@@ -1789,7 +1790,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
                 <Text style={s.sohbetAd} numberOfLines={1}>{a?.ad ?? 'Ajan'}</Text>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
                   {ajanAktif ? <YanipSonen /> : null}
-                  <Text style={[s.sohbetAlt, ajanAktif && { color: '#86efac' }]} numberOfLines={2}>
+                  <Text style={[s.sohbetAlt, ajanAktif && { color: T.basari }]} numberOfLines={2}>
                     {ajanAktif ? `Şu an: ${simdiYazi(ajanOlaylari)}` : `Bitti${a?.bitis ? ` · ${onceYazi(a.bitis)}` : ''}`}
                   </Text>
                 </View>
@@ -1800,7 +1801,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
               data={ajanOlaylari.slice().reverse()}
               keyExtractor={(_, i) => String(ajanOlaylari.length - i)}
               contentContainerStyle={{ padding: 12, gap: 6 }}
-              ListEmptyComponent={<ActivityIndicator color="#888" style={{ marginTop: 30 }} />}
+              ListEmptyComponent={<ActivityIndicator color={T.metin3} style={{ marginTop: 30 }} />}
               renderItem={({ item }) => {
                 const saat = item.zaman ? saatYazi(item.zaman * 1000) : '';
                 if (item.tur === 'ben')
@@ -1819,7 +1820,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
                   );
                 if (item.tur === 'arac') return <Text style={s.ajanArac} numberOfLines={3}>{item.metin}</Text>;
                 if (item.tur === 'sonuc')
-                  return item.metin ? <Text style={[s.ajanSonuc, item.hata && { color: '#f87171' }]} numberOfLines={2}>{item.metin}</Text> : null;
+                  return item.metin ? <Text style={[s.ajanSonuc, item.hata && { color: T.hata }]} numberOfLines={2}>{item.metin}</Text> : null;
                 return <Text style={[s.bilgi, { textAlign: 'center' }]}>· {item.metin} ·</Text>;
               }}
             />
@@ -1852,7 +1853,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
                       <View style={[s.siraSatir, { paddingLeft: 48 }]}>
                         <Pressable style={s.siraSil} hitSlop={8} accessibilityLabel="Sıradan çıkar"
                           onPress={() => { Haptics.selectionAsync(); setSira((l) => l.filter((y) => y.id !== x.id)); gonder({ tip: 'sira_iptal', id: x.id }); }}>
-                          <Ikon ad="kapat" boyut={14} renk="#fff" kalin={2.5} />
+                          <Ikon ad="kapat" boyut={14} renk={T.metin2} kalin={2.5} />
                         </Pressable>
                         <Text style={[s.balon, s.benBalon, s.siraBalon, { flexShrink: 1 }]}>{x.metin}</Text>
                       </View>
@@ -1866,7 +1867,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
                         {x.durum === 'hata' && (
                           <Pressable style={s.siraSil} hitSlop={8} accessibilityLabel="Mesajı sil"
                             onPress={() => { Haptics.selectionAsync(); setGiden((l) => l.filter((y) => y.gid !== x.gid)); }}>
-                            <Ikon ad="kapat" boyut={14} renk="#fff" kalin={2.5} />
+                            <Ikon ad="kapat" boyut={14} renk={T.metin2} kalin={2.5} />
                           </Pressable>
                         )}
                         <Pressable style={{ flexShrink: 1, alignItems: 'flex-end' }} disabled={x.durum !== 'hata'} onPress={() => tekrarDene(x.gid)}
@@ -1938,7 +1939,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
       {ekler.length > 0 && !kayitta && (
         <View style={s.ekSatir}>
           {ekler.map((e) => (
-            <View key={e.anahtar} style={[s.ekCip, e.hata && { borderColor: '#ef4444' }]}>
+            <View key={e.anahtar} style={[s.ekCip, e.hata && { borderColor: T.hata }]}>
               {e.tur === 'resim' || e.tur === 'video'
                 ? <Image source={{ uri: e.uri }} style={s.ekResim} />
                 : <Ikon ad="belge" boyut={24} renk={IKON_TURUNCU} />}
@@ -1955,22 +1956,22 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
       <View style={s.alt}>
         {kayitta ? (
           <>
-            <Pressable style={[s.yuvarlak, { backgroundColor: '#2a2a2e' }]} onPress={() => kayitDurdur(false)} hitSlop={6}>
+            <Pressable style={[s.yuvarlak, { backgroundColor: T.yuzey2, borderWidth: 1, borderColor: T.kenar }]} onPress={() => kayitDurdur(false)} hitSlop={6}>
               <Ikon ad="kapat" boyut={22} />
             </Pressable>
             <View style={s.kayitCubuk}>
               <View style={s.kayitNokta} />
               <Text style={s.kayitCubukYazi}>Dinliyor · {Math.floor(kayitSure / 60)}:{String(kayitSure % 60).padStart(2, '0')}</Text>
             </View>
-            <Pressable style={[s.yuvarlak, s.kayitBuyuk, { backgroundColor: '#22c55e' }]} onPress={() => kayitDurdur(true)} hitSlop={6}>
-              <Ikon ad="onay" boyut={24} />
+            <Pressable style={[s.yuvarlak, s.kayitBuyuk, { backgroundColor: T.basariAcik }]} onPress={() => kayitDurdur(true)} hitSlop={6}>
+              <Ikon ad="onay" boyut={24} renk={T.ustuneMetin} />
             </Pressable>
           </>
         ) : (
           <>
-            <Pressable style={s.arti} onPress={ekSec} hitSlop={6}><Ikon ad="arti" boyut={26} renk="#aaa" /></Pressable>
+            <Pressable style={s.arti} onPress={ekSec} hitSlop={6}><Ikon ad="arti" boyut={26} renk={T.metin2} /></Pressable>
             <TextInput style={s.girdi} value={yazi} onChangeText={setYazi} placeholder="Yaz bakalım…"
-              placeholderTextColor="#777" multiline onSubmitEditing={yaziGonder} />
+              placeholderTextColor={T.metin3} multiline onSubmitEditing={yaziGonder} />
             {/* durdur ayrı küçük düğme: gönder/mikrofon meşgulken de çalışır (mesaj serviste sıraya girer) */}
             {(islem || durum === 'yaziya_ceviriyor') && (
               <Pressable style={s.durdurKucuk} onPress={iptal} hitSlop={8} accessibilityLabel="Durdur">
@@ -1978,11 +1979,11 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
               </Pressable>
             )}
             {yazi.trim() || ekler.length ? (
-              <Pressable style={[s.yuvarlak, { backgroundColor: ekYukleniyor ? '#2a2a2e' : '#3b82f6' }]} onPress={yaziGonder}>
-                {ekYukleniyor ? <ActivityIndicator color="#fff" /> : <Ikon ad="gonder" boyut={24} />}
+              <Pressable style={[s.yuvarlak, { backgroundColor: ekYukleniyor ? T.yuzey2 : T.vurgu }]} onPress={yaziGonder}>
+                {ekYukleniyor ? <ActivityIndicator color={T.metin3} /> : <Ikon ad="gonder" boyut={24} renk={T.ustuneMetin} />}
               </Pressable>
             ) : (
-              <Pressable style={[s.yuvarlak, { backgroundColor: '#2a2a2e' }]} onPress={kayitBasla} hitSlop={6}>
+              <Pressable style={[s.yuvarlak, { backgroundColor: T.yuzey2, borderWidth: 1, borderColor: T.kenar }]} onPress={kayitBasla} hitSlop={6}>
                 <Ikon ad="mikrofon" boyut={22} />
               </Pressable>
             )}
@@ -1990,7 +1991,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         )}
       </View>
       </>)}
-      {durum === 'yaziya_ceviriyor' && <ActivityIndicator style={{ marginBottom: 6 }} color="#ffc726" />}
+      {durum === 'yaziya_ceviriyor' && <ActivityIndicator style={{ marginBottom: 6 }} color={T.uyariAcik} />}
       <Goruntuleyici oge={acikMedya} liste={acikMedyaListesi} ws={adres} kapat={() => setAcikMedya(null)} />
     </KeyboardAvoidingView>
   );
@@ -2023,7 +2024,7 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <SafeAreaView style={s.kok} edges={['top', 'bottom']}>
-        <StatusBar style="light" />
+        <StatusBar style="dark" />
         {adres === undefined ? null : adres ? <Sohbet adres={adres} cikis={cikis} /> : <Kurulum kaydet={kaydet} />}
       </SafeAreaView>
       <AndroidKatman />
@@ -2032,131 +2033,131 @@ export default function App() {
 }
 
 // Claude'daki gibi: yeşil < %50, turuncu %50–79, kırmızı ≥ %80
-const kotaRengi = (y: number) => (y >= 80 ? '#ff5c5c' : y >= 50 ? '#ffa23a' : '#4cd07d');
+const kotaRengi = (y: number) => (y >= 80 ? T.hata : y >= 50 ? T.uyari : T.basari);
 
 const s = StyleSheet.create({
   kota: { borderWidth: 1, borderRadius: 9, paddingHorizontal: 6, paddingVertical: 1 },
   kotaYazi: { fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  kok: { flex: 1, backgroundColor: '#111114' },
+  kok: { flex: 1, backgroundColor: T.zemin },
   ust: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#333' },
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: T.kenar },
   nokta: { width: 9, height: 9, borderRadius: 5 },
-  ad: { color: '#fff', fontSize: 17, fontWeight: '700' },
-  durum: { color: '#999', fontSize: 13 },
-  durumSabit: { color: '#ffc726', fontSize: 13, marginLeft: 8, flexShrink: 1 },
-  ustDugme: { color: '#aaa', fontSize: 15, marginLeft: 4 },
-  ustSecili: { color: '#fff', fontWeight: '600' },
+  ad: { color: T.metin, fontSize: 17, fontWeight: '700' },
+  durum: { color: T.metin3, fontSize: 13 },
+  durumSabit: { color: T.uyari, fontSize: 13, marginLeft: 8, flexShrink: 1 },
+  ustDugme: { color: T.metin2, fontSize: 15, marginLeft: 4 },
+  ustSecili: { color: T.metin, fontWeight: '600' },
   kafaAlan: { position: 'absolute', top: 4, left: 0, right: 0, alignItems: 'center' },
-  ortam: { color: '#ffb27a', fontSize: 13, textAlign: 'center', paddingHorizontal: 14, paddingVertical: 5, marginHorizontal: 40,
-    fontStyle: 'italic', backgroundColor: 'rgba(17,17,20,0.85)', borderRadius: 10, overflow: 'hidden' },
-  sohbetAcik: { backgroundColor: 'rgba(74,222,128,0.12)', borderWidth: 1, borderColor: 'rgba(74,222,128,0.35)' },
-  acikNokta: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#4ade80' },
-  acikYazi: { color: '#4ade80', fontSize: 11, fontWeight: '700' },
+  ortam: { color: T.vurguMetin, fontSize: 13, textAlign: 'center', paddingHorizontal: 14, paddingVertical: 5, marginHorizontal: 40,
+    fontStyle: 'italic', backgroundColor: 'rgba(253,251,249,0.92)', borderRadius: 10, overflow: 'hidden' },
+  sohbetAcik: { backgroundColor: T.basariDolgu, borderWidth: 1, borderColor: 'rgba(34,197,94,0.45)' },
+  acikNokta: { width: 7, height: 7, borderRadius: 4, backgroundColor: T.basariAcik },
+  acikYazi: { color: T.basari, fontSize: 11, fontWeight: '700' },
   benSatir: { alignItems: 'flex-end', paddingLeft: 48 },
-  saat: { color: 'rgba(255,255,255,0.38)', fontSize: 11, marginTop: 3, marginHorizontal: 6, fontVariant: ['tabular-nums'] },
-  waKart: { backgroundColor: 'rgba(37,211,102,0.10)', borderWidth: 1, borderColor: 'rgba(37,211,102,0.35)', borderRadius: 16,
+  saat: { color: T.metin3, fontSize: 11, marginTop: 3, marginHorizontal: 6, fontVariant: ['tabular-nums'] },
+  waKart: { backgroundColor: T.yuzey, borderWidth: 1, borderColor: 'rgba(37,211,102,0.5)', borderRadius: 16,
     padding: 12, gap: 6, maxWidth: '100%' },
-  waBaslik: { color: '#86efac', fontSize: 13, fontWeight: '700' },
-  waNumara: { color: '#9ca3af', fontSize: 12, fontVariant: ['tabular-nums'] },
-  waMetin: { color: '#fff', fontSize: 15, lineHeight: 21 },
-  waNot: { color: 'rgba(255,255,255,0.45)', fontSize: 11.5 },
+  waBaslik: { color: T.whatsapp, fontSize: 13, fontWeight: '700' },
+  waNumara: { color: T.metin3, fontSize: 12, fontVariant: ['tabular-nums'] },
+  waMetin: { color: T.metin, fontSize: 15, lineHeight: 21 },
+  waNot: { color: T.metin3, fontSize: 11.5 },
   waDugme: { backgroundColor: '#25d366', borderRadius: 12, paddingVertical: 11, alignItems: 'center', marginTop: 4 },
   waDugmeYazi: { color: '#062e16', fontSize: 15, fontWeight: '800' },
-  okunmamisNokta: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#3b82f6', marginLeft: 5 },
-  yeniArti: { color: '#aaa', fontSize: 28, fontWeight: '300', lineHeight: 30, marginLeft: 4, marginTop: -3 },
+  okunmamisNokta: { width: 8, height: 8, borderRadius: 4, backgroundColor: T.vurgu, marginLeft: 5 },
+  yeniArti: { color: T.metin2, fontSize: 28, fontWeight: '300', lineHeight: 30, marginLeft: 4, marginTop: -3 },
   oSatir: { flexDirection: 'row', justifyContent: 'flex-start', alignItems: 'center', paddingRight: 8 },
-  balon: { color: '#fff', fontSize: 16, lineHeight: 22, paddingHorizontal: 13, paddingVertical: 9, borderRadius: 16, overflow: 'hidden' },
-  benBalon: { backgroundColor: 'rgba(59,130,246,0.6)' },
-  oBalon: { backgroundColor: 'rgba(255,255,255,0.11)' },
-  okuDugme: { width: 46, height: 46, borderRadius: 23, marginLeft: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: '#2a2a2e' },   // gönder düğmesiyle aynı boy
-  okuSimge: { color: '#fff', fontSize: 20 },
-  bilgi: { color: 'rgba(255,255,255,0.45)', fontSize: 13 },
-  hata: { color: '#ff7366', fontSize: 14 },
-  bos: { color: '#666', fontSize: 15, textAlign: 'center', marginTop: 40 },
+  balon: { color: T.metin, fontSize: 16, lineHeight: 22, paddingHorizontal: 13, paddingVertical: 9, borderRadius: 16, overflow: 'hidden' },
+  benBalon: { backgroundColor: T.kullaniciBalon, color: T.ustuneMetin },
+  oBalon: { backgroundColor: T.yuzey, borderWidth: 1, borderColor: T.kenar },
+  okuDugme: { width: 46, height: 46, borderRadius: 23, marginLeft: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: T.yuzey, borderWidth: 1, borderColor: T.kenar, ...golgeStil },   // gönder düğmesiyle aynı boy
+  okuSimge: { color: T.metin, fontSize: 20 },
+  bilgi: { color: T.metin3, fontSize: 13 },
+  hata: { color: T.hata, fontSize: 14 },
+  bos: { color: T.metin3, fontSize: 15, textAlign: 'center', marginTop: 40 },
   ekKutu: { alignItems: 'flex-end', gap: 4, marginBottom: 4 },
   fazSatir: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 5 },
   fazNokta: { width: 7, height: 7, borderRadius: 3.5, shadowOpacity: 0.8, shadowRadius: 4, shadowOffset: { width: 0, height: 0 } },
-  fazYazi: { color: 'rgba(255,255,255,0.6)', fontSize: 12.5, flexShrink: 1 },
+  fazYazi: { color: T.metin2, fontSize: 12.5, flexShrink: 1 },
   ajan: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 7, backgroundColor: 'rgba(34,197,94,0.08)' },
-  ajanIsik: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#33ff66', shadowColor: '#22c55e', shadowOpacity: 0.9, shadowRadius: 5 },
-  ajanSayi: { color: '#e5e5e5', fontSize: 13, fontWeight: '600' },
-  ajanAd: { color: '#888', fontSize: 12, flex: 1 },
-  ajanOk: { color: '#777', fontSize: 22, fontWeight: '300', marginLeft: 4 },
+  ajanIsik: { width: 10, height: 10, borderRadius: 5, backgroundColor: T.basariAcik, shadowColor: T.basariAcik, shadowOpacity: 0.9, shadowRadius: 5 },
+  ajanSayi: { color: T.metin, fontSize: 13, fontWeight: '600' },
+  ajanAd: { color: T.metin3, fontSize: 12, flex: 1 },
+  ajanOk: { color: T.metin3, fontSize: 22, fontWeight: '300', marginLeft: 4 },
   ajanAktifSatir: { backgroundColor: 'rgba(34,197,94,0.10)', borderWidth: 1, borderColor: 'rgba(34,197,94,0.3)' },
   ajanBaslik: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#333' },
-  geri: { color: '#aaa', fontSize: 32, fontWeight: '300', lineHeight: 34 },
-  ajanArac: { color: '#a3a3a3', fontSize: 12.5, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace', paddingHorizontal: 6 },
-  ajanSonuc: { color: 'rgba(255,255,255,0.35)', fontSize: 12, paddingHorizontal: 18 },
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: T.kenar },
+  geri: { color: T.metin2, fontSize: 32, fontWeight: '300', lineHeight: 34 },
+  ajanArac: { color: T.metin2, fontSize: 12.5, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace', paddingHorizontal: 6 },
+  ajanSonuc: { color: T.metin3, fontSize: 12, paddingHorizontal: 18 },
   secenekKutu: { gap: 10, marginTop: 8, marginLeft: 2 },
   secenekSatir: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  secenekSoru: { color: '#b8b8be', fontSize: 13, fontWeight: '600' },
-  secenekSecili: { backgroundColor: '#22c55e', borderColor: 'rgba(255,255,255,0.55)' },
-  secenekSonuk: { backgroundColor: 'rgba(255,255,255,0.04)', borderColor: 'rgba(255,255,255,0.12)' },
-  secenekGonder: { alignSelf: 'flex-start', paddingHorizontal: 14, paddingVertical: 7, borderRadius: 16, borderWidth: 1, borderColor: 'rgba(59,130,246,0.8)' },
-  secenekGonderYazi: { color: '#93c5fd', fontSize: 14, fontWeight: '600' },
-  secenek: { paddingHorizontal: 16, paddingVertical: 9, borderRadius: 20, backgroundColor: 'rgba(59,130,246,0.45)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.35)' },
-  secenekYazi: { color: '#fff', fontSize: 15, fontWeight: '600' },
+  secenekSoru: { color: T.metin2, fontSize: 13, fontWeight: '600' },
+  secenekSecili: { backgroundColor: T.vurgu, borderColor: T.vurgu },
+  secenekSonuk: { backgroundColor: T.yuzey2, borderColor: T.kenar },
+  secenekGonder: { alignSelf: 'flex-start', paddingHorizontal: 14, paddingVertical: 7, borderRadius: 16, borderWidth: 1, borderColor: T.vurgu },
+  secenekGonderYazi: { color: T.vurguMetin, fontSize: 14, fontWeight: '600' },
+  secenek: { paddingHorizontal: 16, paddingVertical: 9, borderRadius: 20, backgroundColor: T.yuzey, borderWidth: 1, borderColor: T.kenarKoyu },
+  secenekYazi: { color: T.metin, fontSize: 15, fontWeight: '600' },
   // yazma şeridi sohbet alanıyla aynı zeminde (kok rengi); yazı kutusu kenarlıklı, yuvarlak köşeli
   alt: { flexDirection: 'row', alignItems: 'flex-end', gap: 10, padding: 10 },
-  girdi: { flex: 1, color: '#fff', fontSize: 16, maxHeight: 120, minHeight: 46, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12,
-    backgroundColor: '#1c1c20', borderRadius: 23, borderWidth: 1, borderColor: '#3a3a42' },
+  girdi: { flex: 1, color: T.metin, fontSize: 16, maxHeight: 120, minHeight: 46, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12,
+    backgroundColor: T.yuzey, borderRadius: 23, borderWidth: 1, borderColor: T.kenarKoyu },
   menu: { flex: 1, padding: 20, gap: 20, justifyContent: 'center' },
-  menuDugme: { flex: 1, maxHeight: 320, overflow: 'hidden', paddingVertical: 8, borderRadius: 24, backgroundColor: 'rgba(255,255,255,0.07)', borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.10)', alignItems: 'center', justifyContent: 'center', gap: 10 },
-  menuYazi: { color: '#fff', fontSize: 24, fontWeight: '700' },
-  menuAlt: { color: '#888', fontSize: 14 },
+  menuDugme: { flex: 1, maxHeight: 320, overflow: 'hidden', paddingVertical: 8, borderRadius: 24, backgroundColor: T.yuzey, borderWidth: 1, ...golgeStil,
+    borderColor: T.kenar, alignItems: 'center', justifyContent: 'center', gap: 10 },
+  menuYazi: { color: T.metin, fontSize: 24, fontWeight: '700' },
+  menuAlt: { color: T.metin3, fontSize: 14 },
   ayarKutu: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18, paddingVertical: 12, borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.05)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
-  ayarBaslik: { color: '#fff', fontSize: 16, fontWeight: '600' },
+    backgroundColor: T.yuzey, borderWidth: 1, borderColor: T.kenar, ...golgeStil },
+  ayarBaslik: { color: T.metin, fontSize: 16, fontWeight: '600' },
   ayarSatir: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, height: 44, borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.05)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
-  ayarSatirYazi: { flex: 1, color: '#ddd', fontSize: 15, fontWeight: '600' },
-  ayarSayfa: { flex: 1, backgroundColor: '#0b0b0d', padding: 20, gap: 16 },
+    backgroundColor: T.yuzey, borderWidth: 1, borderColor: T.kenar, ...golgeStil },
+  ayarSatirYazi: { flex: 1, color: T.metin, fontSize: 15, fontWeight: '600' },
+  ayarSayfa: { flex: 1, backgroundColor: T.zemin, padding: 20, gap: 16 },
   ayarUst: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  ayarAlt: { color: '#888', fontSize: 12, marginTop: 2 },
+  ayarAlt: { color: T.metin3, fontSize: 12, marginTop: 2 },
   yuvarlak: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
   durdurKucuk: { width: 34, height: 34, borderRadius: 17, marginBottom: 6, alignItems: 'center', justifyContent: 'center',
-    backgroundColor: 'rgba(249,115,22,0.18)', borderWidth: 1.5, borderColor: '#f97316' },
-  durdurKucukIkon: { color: '#f97316', fontSize: 13 },
+    backgroundColor: T.vurguAcik, borderWidth: 1.5, borderColor: T.vurgu },
+  durdurKucukIkon: { color: T.vurgu, fontSize: 13 },
   siraSatir: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 8 },
   siraBalon: { opacity: 0.55, borderStyle: 'dashed', borderWidth: 1, borderColor: 'rgba(255,255,255,0.5)' },
-  siraEtiket: { color: '#ffc726', fontSize: 11.5, textAlign: 'right', marginTop: 2 },
+  siraEtiket: { color: T.uyari, fontSize: 11.5, textAlign: 'right', marginTop: 2 },
   gidenBalon: { opacity: 0.7 },
-  gidenHata: { opacity: 0.85, borderWidth: 1, borderColor: '#ef4444' },
-  gidenEtiket: { color: '#9a9aa0' },
-  gidenHataEtiket: { color: '#ef4444' },
-  siraSil: { width: 26, height: 26, borderRadius: 13, backgroundColor: '#2a2a2e', alignItems: 'center', justifyContent: 'center' },
+  gidenHata: { opacity: 0.85, borderWidth: 1, borderColor: T.hata },
+  gidenEtiket: { color: T.metin3 },
+  gidenHataEtiket: { color: T.hata },
+  siraSil: { width: 26, height: 26, borderRadius: 13, backgroundColor: T.yuzey3, alignItems: 'center', justifyContent: 'center' },
   kayitBuyuk: { transform: [{ scale: 1.25 }] },
-  ikon: { color: '#fff', fontSize: 20 },
-  karartma: { backgroundColor: '#0b0b0d' },
+  ikon: { color: T.metin, fontSize: 20 },
+  karartma: { backgroundColor: T.zemin },
   arti: { width: 36, height: 46, alignItems: 'center', justifyContent: 'center' },
-  artiYazi: { color: '#aaa', fontSize: 26, fontWeight: '300' },
+  artiYazi: { color: T.metin2, fontSize: 26, fontWeight: '300' },
   ekSatir: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 12, paddingTop: 8 },
-  ekCip: { width: 58, height: 58, borderRadius: 10, overflow: 'hidden', backgroundColor: '#1c1c20', alignItems: 'center',
-    justifyContent: 'center', borderWidth: 1, borderColor: '#333' },
+  ekCip: { width: 58, height: 58, borderRadius: 10, overflow: 'hidden', backgroundColor: T.yuzey2, alignItems: 'center',
+    justifyContent: 'center', borderWidth: 1, borderColor: T.kenar },
   ekResim: { width: '100%', height: '100%' },
   ekYuzde: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' },
   ekYuzdeYazi: { color: '#fff', fontSize: 12, fontWeight: '700' },
   ekSil: { position: 'absolute', top: 2, right: 2, width: 18, height: 18, borderRadius: 9, backgroundColor: 'rgba(0,0,0,0.7)',
     alignItems: 'center', justifyContent: 'center' },
   dinlemeYazi: { position: 'absolute', left: 0, right: 0, bottom: 28, alignItems: 'center' },
-  dinlemeBaslik: { color: '#40d9ff', fontSize: 20, fontWeight: '700' },
-  dinlemeAlt: { color: '#8a8a90', fontSize: 13, marginTop: 4 },
-  dinlemeCanli: { color: '#f2f2f5', fontSize: 17, lineHeight: 23, textAlign: 'center', marginTop: 8, marginHorizontal: 24 },
-  kayitCubuk: { flex: 1, height: 46, borderRadius: 23, backgroundColor: 'rgba(64,217,255,0.12)', flexDirection: 'row',
+  dinlemeBaslik: { color: '#0891B2', fontSize: 20, fontWeight: '700' },
+  dinlemeAlt: { color: T.metin3, fontSize: 13, marginTop: 4 },
+  dinlemeCanli: { color: T.metin, fontSize: 17, lineHeight: 23, textAlign: 'center', marginTop: 8, marginHorizontal: 24 },
+  kayitCubuk: { flex: 1, height: 46, borderRadius: 23, backgroundColor: T.vurguAcik, flexDirection: 'row',
     alignItems: 'center', justifyContent: 'center', gap: 8 },
-  kayitNokta: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#ef4444' },
-  kayitCubukYazi: { color: '#e5e5e5', fontSize: 15, fontWeight: '600' },
-  gecmisBaslik: { color: '#888', fontSize: 13, fontWeight: '600', marginBottom: 4 },
-  sohbetSatir: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.07)' },
-  sohbetAd: { color: '#fff', fontSize: 15 },
-  sohbetAlt: { color: '#888', fontSize: 12, marginTop: 2 },
+  kayitNokta: { width: 10, height: 10, borderRadius: 5, backgroundColor: T.hata },
+  kayitCubukYazi: { color: T.metin, fontSize: 15, fontWeight: '600' },
+  gecmisBaslik: { color: T.metin2, fontSize: 13, fontWeight: '600', marginBottom: 4 },
+  sohbetSatir: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 12, backgroundColor: T.yuzey, borderWidth: 1, borderColor: T.kenar },
+  sohbetAd: { color: T.metin, fontSize: 15 },
+  sohbetAlt: { color: T.metin3, fontSize: 12, marginTop: 2 },
   kurulum: { flex: 1, padding: 24, justifyContent: 'center', gap: 16 },
-  baslikBuyuk: { color: '#fff', fontSize: 34, fontWeight: '800' },
-  aciklama: { color: '#aaa', fontSize: 15, lineHeight: 21 },
-  kodKutusu: { color: '#fff', backgroundColor: '#1c1c20', borderRadius: 12, padding: 12, minHeight: 80, fontSize: 14 },
-  dugme: { backgroundColor: '#3b82f6', borderRadius: 12, padding: 14, alignItems: 'center' },
-  dugmeIkincil: { backgroundColor: '#2a2a2e' },
-  dugmeYazi: { color: '#fff', fontSize: 16, fontWeight: '600' },
+  baslikBuyuk: { color: T.metin, fontSize: 34, fontWeight: '800' },
+  aciklama: { color: T.metin2, fontSize: 15, lineHeight: 21 },
+  kodKutusu: { color: T.metin, backgroundColor: T.yuzey, borderWidth: 1, borderColor: T.kenarKoyu, borderRadius: 12, padding: 12, minHeight: 80, fontSize: 14 },
+  dugme: { backgroundColor: T.vurgu, borderRadius: 12, padding: 14, alignItems: 'center' },
+  dugmeIkincil: { backgroundColor: T.yuzey2, borderWidth: 1, borderColor: T.kenarKoyu },
+  dugmeYazi: { color: T.ustuneMetin, fontSize: 16, fontWeight: '600' },
 });

@@ -5,8 +5,8 @@
     "version": "1.0.0",
     "orientation": "default",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "dark",
-    "backgroundColor": "#111114",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#F6EEE5",
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.ornek.pasam",
@@ -24,7 +24,7 @@
     "android": {
       "package": "com.ornek.pasam",
       "adaptiveIcon": {
-        "backgroundColor": "#111114",
+        "backgroundColor": "#F6EEE5",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
