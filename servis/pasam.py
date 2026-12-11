@@ -837,7 +837,7 @@ def kaynak_etiketi(k, sesli):
 # soket kopup yeniden bağlansa da aynı kalır). Yeni oturumda 20 sn sonra koşullar uygunsa servis "[Sistem notu: ...]"
 # turunu CarPlay kaynağıyla açar; Paşam yalnız sorar, "evet" gelirse gunun_ozeti.py + Gmail ile kısa özet verir.
 CARPLAY_OZET_DOSYA = KOK / "carplay_ozet.json"
-CARPLAY_OZET_BEKLE = int(AYAR.get("carplay_ozet_bekle_sn", 23))   # bağlandıktan 23 sn sonra (patron, 11 Ara)
+CARPLAY_OZET_BEKLE = int(AYAR.get("carplay_ozet_bekle_sn", 60))   # bağlandıktan 1 dk sonra (patron, 11 Ara)
 CARPLAY_OZET_ARA = int(AYAR.get("carplay_ozet_ara_sn", 8 * 3600))  # özetten sonra 8 saat yeniden verme (patron, 11 Ara)
 CARPLAY_KOPMA = int(AYAR.get("carplay_kopma_sn", 600))            # ayrılıp 10 dk içinde dönmek aynı yolculuk
 CARPLAY_OZET_GUNLUK = int(AYAR.get("carplay_ozet_gunluk", 3))     # günde en çok bu kadar soru
