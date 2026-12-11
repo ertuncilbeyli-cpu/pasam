@@ -21,6 +21,7 @@
 		4EBC0A9F4134F758E5202390 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 4A0C968EC07EBBC31BA20B7B /* WidgetKit.framework */; };
 		56D12FA2E614B872C5A37411 /* CarPlayKafa.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBB5B5BE0B3699DE295D58AC /* CarPlayKafa.swift */; };
 		61A16041078F5359C19D4177 /* libPods-Pasam.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 2B51379E4D6E065D902CA152 /* libPods-Pasam.a */; };
+		72C5A27D59F1BA6FAE501096 /* PasamAkisSes.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9F998B805B1E773AB73B6DB /* PasamAkisSes.swift */; };
 		776890B967E72B83692F7D3F /* PasamCanliModul.m in Sources */ = {isa = PBXBuildFile; fileRef = ECB49413B2F9C71954D9CAEA /* PasamCanliModul.m */; };
 		7868968CD63596108E20BEAF /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 4445241CD84BA76D397EC754 /* Foundation.framework */; };
 		9115606C4BE324FE3D336B2C /* CarPlaySahne.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30ECCE0F6C9CE113B82A2223 /* CarPlaySahne.swift */; };
@@ -28,6 +29,7 @@
 		946A9A6F0B7C1445DC8A978E /* PasamOrtak.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B5D6CB11F49DB1D626DEBC2 /* PasamOrtak.swift */; };
 		948FFE16B0B87B727F56E2C2 /* PasamKafa.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B633F51FF012A202EACD0B /* PasamKafa.swift */; };
 		952F3910422FEED248045096 /* PasamKafaManager.m in Sources */ = {isa = PBXBuildFile; fileRef = C3FEC90D48D5D005AC1A1C22 /* PasamKafaManager.m */; };
+		A11B07BC979E74C4EE16AA57 /* PasamAkisSesModul.m in Sources */ = {isa = PBXBuildFile; fileRef = 4ABAFB7D8CDFA25D4FF7ECF1 /* PasamAkisSesModul.m */; };
 		A1C0DE0000000000000000A1 /* arac-dinliyorum.m4a in Resources */ = {isa = PBXBuildFile; fileRef = A1C0DE0000000000000000B1 /* arac-dinliyorum.m4a */; };
 		A1C0DE0000000000000000A2 /* arac-ilgileniyorum.m4a in Resources */ = {isa = PBXBuildFile; fileRef = A1C0DE0000000000000000B2 /* arac-ilgileniyorum.m4a */; };
 		AF2D22D62BB9131ECA2FBB7B /* PasamArac.swift in Sources */ = {isa = PBXBuildFile; fileRef = 402ECE5CA43B7882D17E6F7A /* PasamArac.swift */; };
@@ -84,6 +86,7 @@
 		4445241CD84BA76D397EC754 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		4557A8380FA246CC94A6CA98 /* en */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.strings; name = en; path = Pasam/en.lproj/AppShortcuts.strings; sourceTree = "<group>"; };
 		4A0C968EC07EBBC31BA20B7B /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/WidgetKit.framework; sourceTree = DEVELOPER_DIR; };
+		4ABAFB7D8CDFA25D4FF7ECF1 /* PasamAkisSesModul.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = PasamAkisSesModul.m; path = Pasam/PasamAkisSesModul.m; sourceTree = "<group>"; };
 		58F4924541551C3B5378A525 /* PasamCanli.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PasamCanli.swift; path = Pasam/PasamCanli.swift; sourceTree = "<group>"; };
 		6717D0C225AD007A905F55B1 /* PasamKontrol.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PasamKontrol.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		6850619E3D1425525BE6EF6B /* PasamEtkinlik.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PasamEtkinlik.swift; path = Pasam/PasamEtkinlik.swift; sourceTree = "<group>"; };
@@ -98,6 +101,7 @@
 		C3FEC90D48D5D005AC1A1C22 /* PasamKafaManager.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = PasamKafaManager.m; path = Pasam/PasamKafaManager.m; sourceTree = "<group>"; };
 		C559A52B9120F0884931F9DB /* ExpoModulesProvider.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ExpoModulesProvider.swift; path = "Pods/Target Support Files/Pods-Pasam/ExpoModulesProvider.swift"; sourceTree = "<group>"; };
 		C79279AA124649269B11F4D4 /* Pods-Pasam.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Pasam.release.xcconfig"; path = "Target Support Files/Pods-Pasam/Pods-Pasam.release.xcconfig"; sourceTree = "<group>"; };
+		C9F998B805B1E773AB73B6DB /* PasamAkisSes.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PasamAkisSes.swift; path = Pasam/PasamAkisSes.swift; sourceTree = "<group>"; };
 		D345D45AB771F001DD83C7A7 /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/SwiftUI.framework; sourceTree = DEVELOPER_DIR; };
 		ECB49413B2F9C71954D9CAEA /* PasamCanliModul.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = PasamCanliModul.m; path = Pasam/PasamCanliModul.m; sourceTree = "<group>"; };
 		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
@@ -166,6 +170,8 @@
 				A1B633F51FF012A202EACD0B /* PasamKafa.swift */,
 				C3FEC90D48D5D005AC1A1C22 /* PasamKafaManager.m */,
 				0B5D6CB11F49DB1D626DEBC2 /* PasamOrtak.swift */,
+				C9F998B805B1E773AB73B6DB /* PasamAkisSes.swift */,
+				4ABAFB7D8CDFA25D4FF7ECF1 /* PasamAkisSesModul.m */,
 			);
 			name = Pasam;
 			sourceTree = "<group>";
@@ -517,6 +523,8 @@
 				948FFE16B0B87B727F56E2C2 /* PasamKafa.swift in Sources */,
 				952F3910422FEED248045096 /* PasamKafaManager.m in Sources */,
 				2B1EE82270218BDADA747CD7 /* PasamOrtak.swift in Sources */,
+				72C5A27D59F1BA6FAE501096 /* PasamAkisSes.swift in Sources */,
+				A11B07BC979E74C4EE16AA57 /* PasamAkisSesModul.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -564,7 +572,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_ENTITLEMENTS = Pasam/Pasam.entitlements;
-				CURRENT_PROJECT_VERSION = 40;
+				CURRENT_PROJECT_VERSION = 50;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = Pasam/Info.plist;
@@ -598,7 +606,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_ENTITLEMENTS = Pasam/Pasam.entitlements;
-				CURRENT_PROJECT_VERSION = 40;
+				CURRENT_PROJECT_VERSION = 50;
 				DEVELOPMENT_TEAM = "";
 				INFOPLIST_FILE = Pasam/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.4;
@@ -630,7 +638,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = PasamKontrol/PasamKontrol.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 40;
+				CURRENT_PROJECT_VERSION = 50;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = PasamKontrol/Info.plist;
@@ -794,7 +802,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = PasamKontrol/PasamKontrol.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 40;
+				CURRENT_PROJECT_VERSION = 50;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = PasamKontrol/Info.plist;

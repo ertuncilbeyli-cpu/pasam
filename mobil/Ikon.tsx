@@ -9,7 +9,7 @@ export type IkonAd =
   | 'hoparlor' | 'durdur' | 'gonder' | 'mikrofon' | 'arti' | 'kapat' | 'onay' | 'ayar'
   | 'belge' | 'resim' | 'video' | 'muzik' | 'atac' | 'oynat' | 'geri' | 'kalem' | 'cop'
   | 'sabit' | 'sohbet' | 'arac' | 'pano' | 'saat' | 'asagi' | 'sag' | 'sol' | 'yukari'
-  | 'dallan' | 'robot' | 'sil' | 'enter' | 'tab' | 'kilit' | 'kilitacik' | 'kopya';
+  | 'dallan' | 'robot' | 'sil' | 'enter' | 'tab' | 'kilit' | 'kilitacik' | 'kopya' | 'disli';
 
 export function Ikon({ ad, boyut = 22, renk = '#fff', kalin = 2 }: { ad: IkonAd; boyut?: number; renk?: string; kalin?: number }) {
   const p = { stroke: renk, strokeWidth: kalin, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, fill: 'none' };
@@ -39,6 +39,13 @@ export function Ikon({ ad, boyut = 22, renk = '#fff', kalin = 2 }: { ad: IkonAd;
       ic = (<><Rect {...p} x="8.5" y="8.5" width="11" height="11" rx="2" /><Path {...p} d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5" /></>); break;
     case 'onay':
       ic = <Polyline {...p} points="5 12.5 10 17.5 19 7" />; break;
+    case 'disli': {
+      const dis = [0, 45, 90, 135, 180, 225, 270, 315].map((a) => {
+        const r = (a * Math.PI) / 180, c = Math.cos(r), s2 = Math.sin(r);
+        return <Line key={a} {...p} x1={12 + 7.2 * c} y1={12 + 7.2 * s2} x2={12 + 9.6 * c} y2={12 + 9.6 * s2} />;
+      });
+      ic = (<><Circle {...p} cx="12" cy="12" r="6" /><Circle {...p} cx="12" cy="12" r="2.4" />{dis}</>); break;
+    }
     case 'ayar':
       ic = (<>
         <Line {...p} x1="4" y1="7" x2="20" y2="7" />

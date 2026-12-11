@@ -51,6 +51,26 @@ struct Mesaj: Identifiable {
     var tur: String   // ben | o | bilgi | hata | medya
     var metin: String
     var medya: MedyaOge? = nil   // tur == "medya": resim/video/ses/dosya (medya.swift)
+    var secenek: [SecenekGrup] = []   // Paşam'ın [[SECENEK]] soruları: her soru ayrı grup, bu balonun altında
+}
+
+/// Seçenekli soru grubu (telefondaki gibi): cevap doluysa cevaplanmış, düğmeler işaretli ve kapalı
+struct SecenekGrup {
+    var soru: String
+    var secenekler: [String]
+    var cevap: String? = nil
+    init(soru: String, secenekler: [String], cevap: String? = nil) { self.soru = soru; self.secenekler = secenekler; self.cevap = cevap }
+    init?(_ d: [String: Any]) {
+        guard let l = d["secenekler"] as? [String], !l.isEmpty else { return nil }
+        soru = d["soru"] as? String ?? ""; secenekler = l
+        cevap = (d["cevap"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+    }
+}
+
+func sadeMetin(_ t: String) -> String {
+    t.replacingOccurrences(of: "[*_`#>]+", with: "", options: .regularExpression)
+        .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+        .trimmingCharacters(in: .whitespacesAndNewlines).lowercased(with: Locale(identifier: "tr_TR"))
 }
 
 /// serviste sırada bekleyen kullanıcı mesajı (Paşam meşgulken gönderildi)
@@ -89,7 +109,8 @@ func durumRengi(_ d: String) -> NSColor {
     @Published var ajanlar: [String] = []          // arka planda çalışan ajanların adları
     @Published var faz = "bekliyor"                // servisin anlık fazı (sohbetin altındaki durum satırı)
     @Published var fazYazi = "Hazır"
-    @Published var secenekler: [String] = []       // Paşam'ın sorusuna tıklanabilir cevaplar
+    @Published var secimler: [UUID: [Int: String]] = [:]   // çok sorulu mesajda henüz gönderilmemiş seçimler
+    var benimYanitlar = Set<String>()                      // bu Mac'in gönderdiği seçenek cevapları (yankısı atlanır)
     @Published var sira: [SiraOge] = []            // meşgulken gönderilip serviste sırada bekleyen mesajlar
     @Published var ajanListesi: [AjanOzet] = []    // tüm ajanlar (çalışan + biten), arşivdekiler hariç
     @Published var arsivdekiler: [AjanOzet] = []
@@ -175,14 +196,21 @@ func durumRengi(_ d: String) -> NSColor {
         case "seviye":
             seviye = CGFloat(o["deger"] as? Double ?? 0)
         case "secenekler":
-            secenekler = o["secenekler"] as? [String] ?? []
+            // her soru ayrı grup, sorunun geçtiği balona yerleşir; boş liste (eski uygulamalar için) düğmeleri silmez
+            var gr = (o["gruplar"] as? [[String: Any]] ?? []).compactMap(SecenekGrup.init)
+            if gr.isEmpty, o["gruplar"] == nil, let l = o["secenekler"] as? [String], !l.isEmpty { gr = [SecenekGrup(soru: "", secenekler: l)] }
+            if !gr.isEmpty { gruplariYerlestir(gr) }
+        case "secenek_cevap":
+            if let k = o["kimlik"] as? String, benimYanitlar.contains(k) { break }
+            for y in o["yanitlar"] as? [[String: Any]] ?? [] {
+                secenekIsaretle(soru: y["soru"] as? String ?? "", cevap: y["cevap"] as? String ?? "", mesaj: y["mesaj"] as? String ?? "")
+            }
         case "sira":
             sira = (o["liste"] as? [[String: Any]] ?? []).compactMap { x in
                 guard let id = x["id"] as? String else { return nil }
                 return SiraOge(id: id, metin: x["metin"] as? String ?? "", kaynak: x["kaynak"] as? String ?? "")
             }
         case "kullanici":
-            secenekler = []
             mesajlar.append(Mesaj(tur: "ben", metin: o["metin"] as? String ?? ""))
             cevapIndeks = nil; cevapOfset = 0; sonCevap = ""
         case "cevap":
@@ -207,9 +235,10 @@ func durumRengi(_ d: String) -> NSColor {
                 if tur == "medya", let oge = MedyaOge(x["medya"] as? [String: Any]) {
                     return Mesaj(tur: "medya", metin: x["metin"] as? String ?? "", medya: oge)
                 }
-                return Mesaj(tur: tur == "medya" ? "o" : tur, metin: x["metin"] as? String ?? "")
+                return Mesaj(tur: tur == "medya" ? "o" : tur, metin: x["metin"] as? String ?? "",
+                             secenek: (x["secenekler"] as? [[String: Any]] ?? []).compactMap(SecenekGrup.init))
             }
-            mesajlar = liste; cevapIndeks = nil; cevapOfset = 0; sonCevap = ""
+            mesajlar = liste; cevapIndeks = nil; cevapOfset = 0; sonCevap = ""; secimler = [:]
         case "medya":
             // sohbette resim/video/ses/dosya balonu (telefondaki gibi); arşiv açıksa en üste eklenir
             if let oge = MedyaOge(o["oge"] as? [String: Any]) {
@@ -329,7 +358,59 @@ func durumRengi(_ d: String) -> NSColor {
         gonder(["tip": "medya_sil", "id": id])
     }
     func siraIptal(_ id: String) { sira.removeAll { $0.id == id }; gonder(["tip": "sira_iptal", "id": id]) }
-    func secenekSec(_ s: String) { secenekler = []; yaz(s) }
+    /// seçenek gruplarını son kullanıcı mesajından sonraki Paşam balonlarına yerleştir (soru geçen balona, yoksa sonuncusuna)
+    func gruplariYerlestir(_ gruplar: [SecenekGrup]) {
+        let bas = (mesajlar.lastIndex { $0.tur == "ben" } ?? -1) + 1
+        var adaylar = mesajlar.indices.filter { $0 >= bas && mesajlar[$0].tur == "o" }
+        if adaylar.isEmpty, let son = mesajlar.lastIndex(where: { $0.tur == "o" }) { adaylar = [son] }
+        guard let sonAday = adaylar.last else { return }
+        for g in gruplar {
+            let soru = sadeMetin(g.soru)
+            if adaylar.contains(where: { i in mesajlar[i].secenek.contains { sadeMetin($0.soru) == soru && $0.secenekler == g.secenekler } }) { continue }
+            let hedef = adaylar.last { !soru.isEmpty && sadeMetin(mesajlar[$0].metin).contains(soru) } ?? sonAday
+            mesajlar[hedef].secenek.append(SecenekGrup(soru: g.soru, secenekler: g.secenekler))
+        }
+    }
+    func secenekIsaretle(soru: String, cevap: String, mesaj: String) {
+        let s = sadeMetin(soru), b = sadeMetin(mesaj)
+        let acik: (Int) -> Int? = { i in self.mesajlar[i].secenek.firstIndex { sadeMetin($0.soru) == s && $0.cevap == nil } }
+        let i = mesajlar.indices.reversed().first { !b.isEmpty && sadeMetin(mesajlar[$0].metin).hasPrefix(b) && acik($0) != nil }
+            ?? mesajlar.indices.reversed().first { acik($0) != nil }
+        if let i, let gi = acik(i) { mesajlar[i].secenek[gi].cevap = cevap }
+    }
+    /// tek açık soruda dokununca gider; çok soruda hepsi seçilince cevaplar "soru → cevap" biçiminde birlikte gider
+    func secenekSec(_ mesajId: UUID, _ gi: Int, _ cevap: String) {
+        guard let i = mesajlar.firstIndex(where: { $0.id == mesajId }) else { return }
+        let gruplar = mesajlar[i].secenek
+        let acik = gruplar.indices.filter { gruplar[$0].cevap == nil }
+        var sec = secimler[mesajId] ?? [:]
+        sec[gi] = cevap
+        if acik.count <= 1 || acik.allSatisfy({ sec[$0] != nil }) {
+            secenekGonder(mesajId, acik.count <= 1 ? [(gi, cevap)] : acik.map { ($0, sec[$0]!) })
+        } else { secimler[mesajId] = sec }
+    }
+    func secenekGonder(_ mesajId: UUID, _ yanitlar: [(Int, String)]) {
+        guard let i = mesajlar.firstIndex(where: { $0.id == mesajId }), !yanitlar.isEmpty else { return }
+        let gruplar = mesajlar[i].secenek
+        let guncel = i > (mesajlar.lastIndex { $0.tur == "ben" } ?? -1)
+        let kisa: (String) -> String = { $0.count > 90 ? String($0.prefix(88)) + "…" : $0 }
+        let metin: String
+        if gruplar.count == 1 && guncel { metin = yanitlar[0].1 }
+        else {
+            let satirlar = yanitlar.map { y -> String in
+                let soru = gruplar[y.0].soru
+                return (yanitlar.count > 1 ? "• " : "") + (soru.isEmpty ? "" : "\"\(kisa(soru))\" → ") + y.1
+            }
+            metin = (yanitlar.count > 1 ? "Sorularına cevaplarım:\n" : "") + satirlar.joined(separator: "\n")
+        }
+        for (gi, c) in yanitlar where gi < mesajlar[i].secenek.count { mesajlar[i].secenek[gi].cevap = c }
+        secimler[mesajId] = nil
+        let kimlik = UUID().uuidString
+        benimYanitlar.insert(kimlik)
+        let bas = String(mesajlar[i].metin.prefix(80))
+        gonder(["tip": "yaz", "metin": metin, "kaynak": "mac", "secenek_kimlik": kimlik,
+                "secenek_yanit": yanitlar.map { ["soru": gruplar[$0.0].soru, "cevap": $0.1, "mesaj": bas] }])
+    }
     func ajanlariYenile() { gonder(["tip": "ajan_listesi"]) }
     func ajanAdlandir(_ id: String, _ ad: String) {
         let temiz = ad.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -826,6 +907,7 @@ struct SohbetGorunum: View {
                         .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.12)))
                         .textSelection(.enabled)
                     if ilkLink(s.metin) != nil { LinkKarti(metin: s.metin) }
+                    if !s.secenek.isEmpty { SecenekGruplari(m: m, mesaj: s) }
                 }
                 Button { m.sesliOku(s) } label: {
                     Image(systemName: m.okuyor(s) ? "stop.fill" : "speaker.wave.2")
@@ -909,20 +991,6 @@ struct SohbetGorunum: View {
                     .onTapGesture { m.ajanlarAcik = true; m.ajanlariYenile() }
                     .help("Ajanları göster")
             }
-            if !m.secenekler.isEmpty && !m.ajanlarAcik {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(m.secenekler, id: \.self) { sec in
-                            Button { m.secenekSec(sec) } label: {
-                                Text(sec).font(.system(size: 12, weight: .semibold)).foregroundColor(.white)
-                                    .padding(.horizontal, 12).padding(.vertical, 6)
-                                    .background(Capsule().fill(Color.blue.opacity(0.45)))
-                                    .overlay(Capsule().stroke(Color.white.opacity(0.25), lineWidth: 1))
-                            }.buttonStyle(.plain)
-                        }
-                    }.padding(.horizontal, 10).padding(.vertical, 6)
-                }
-            }
             if !m.ekler.isEmpty { EkSeridi(m: m) }
             HStack(spacing: 8) {
                 Button { MedyaIslem.dosyaSec(m) } label: { Image(systemName: "paperclip").font(.system(size: 13)) }
@@ -963,6 +1031,53 @@ struct SohbetGorunum: View {
 }
 
 /// Mesaj kutusunun üstündeki şerit: kaç ajan çalışıyor, yanında yanıp sönen yeşil ışık
+/// Paşam balonunun altındaki seçenekli sorular: çok soruda her grubun başında soru, seçilen yeşil ✓;
+/// cevaplanmış grup kapalı, seçilen işaretli kalır. Hepsi seçilince birlikte gider; "Seçilenleri gönder" kısmi gönderir.
+struct SecenekGruplari: View {
+    @ObservedObject var m: Model
+    let mesaj: Mesaj
+    var body: some View {
+        let gruplar = mesaj.secenek
+        let sec = m.secimler[mesaj.id] ?? [:]
+        let coklu = gruplar.count > 1
+        let acik = gruplar.indices.filter { gruplar[$0].cevap == nil }
+        let secilen = acik.filter { sec[$0] != nil }
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(gruplar.enumerated()), id: \.offset) { gi, g in
+                VStack(alignment: .leading, spacing: 4) {
+                    if coklu && !g.soru.isEmpty {
+                        Text((g.cevap != nil || sec[gi] != nil ? "✓ " : "\(gi + 1). ") + g.soru)
+                            .font(.system(size: 10.5, weight: .semibold)).lineLimit(2)
+                            .foregroundColor(.white.opacity(g.cevap != nil ? 0.4 : 0.7))
+                    }
+                    HStack(spacing: 5) {
+                        ForEach(g.secenekler, id: \.self) { x in
+                            let cevapli = g.cevap != nil
+                            let bu = g.cevap == x || (!cevapli && sec[gi] == x)
+                            Button { m.secenekSec(mesaj.id, gi, x) } label: {
+                                Text((bu ? "✓ " : "") + x).font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundColor(.white.opacity(cevapli && !bu ? 0.45 : 1))
+                                    .padding(.horizontal, 10).padding(.vertical, 5)
+                                    .background(Capsule().fill(bu ? Color.green.opacity(0.75) : cevapli ? Color.white.opacity(0.05) : Color.blue.opacity(0.45)))
+                                    .overlay(Capsule().stroke(Color.white.opacity(cevapli && !bu ? 0.12 : 0.3), lineWidth: 1))
+                            }.buttonStyle(.plain).disabled(cevapli)
+                        }
+                    }
+                }
+            }
+            if coklu && !secilen.isEmpty && secilen.count < acik.count {
+                Button { m.secenekGonder(mesaj.id, secilen.map { ($0, sec[$0]!) }) } label: {
+                    Text("Seçilenleri gönder (\(secilen.count)/\(acik.count))").font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(Color(red: 0.58, green: 0.77, blue: 0.99))
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .overlay(Capsule().stroke(Color.blue.opacity(0.8), lineWidth: 1))
+                }.buttonStyle(.plain)
+            }
+        }
+        .padding(.top, 2)
+    }
+}
+
 /// Sohbetin altındaki ince durum satırı: servisin "faz" yayını (Dinliyor, Düşünüyor, Dosya okuyor, Konuşuyor…)
 struct FazSatiri: View {
     let faz: String
@@ -1235,8 +1350,8 @@ final class OturumOkuyucu: @unchecked Sendable {
     lazy var gezgin = Gezgin()
     // o an çalışan her Claude ajanı için bir misafir robot (kendi renginde), Paşam gezerken onunla takılır
     var misafirler: [Gezgin] = []
-    var ajanAdlari: [String] = []   // çalışan ajanların adları: misafir robotların başında "… ajanı" yazar
     var calisanAjan = 0
+    var ajanAdlari: [String] = []   // çalışan ajanların adları: misafir robotların başında "… ajanı" yazar
     var canliEtkinlik: NSObjectProtocol?
     var sonMisafirCikis = -100.0
     static let MISAFIR_RENK: [NSColor] = [

@@ -34,6 +34,18 @@ except Exception: SESSIZ = {"mac": False, "telefon": False}
 MODEL = AYAR.get("model", "sonnet")
 EFOR = AYAR.get("efor", "")   # low / medium / high
 ROBOT_SES = AYAR.get("robot_ses", "orta")   # hafif | orta | agir | null (efektsiz)
+# Canlı ses (PLAN-canli-ses.md, 11.12.2026). İkisi de ayar.json'dan kapatılabilir; false/yoksa eski davranış birebir.
+# canli_ilk_cumle: turun ilk cümlesi (uzunsa ilk virgüle kadar) beklemeden, birleştirilmeden hemen seslendirilir.
+# canli_kesme: araya girişte/iptalde claude süreci öldürülmez, stream-json "interrupt" ile durdurulur (sıcak kalır).
+CANLI_ILK_CUMLE = bool(AYAR.get("canli_ilk_cumle", False))
+CANLI_KESME = bool(AYAR.get("canli_kesme", False))
+# canli_akisli_ses: telefon "akis" yeteneği bildirdiyse cümlenin sesi bitmesi beklenmeden PCM parçalarıyla ("ses_parca")
+# akar. Yeteneği olmayan (eski sürüm uygulama, CarPlay) bağlantılar eskisi gibi tam cümle wav/mp3 ("ses") alır.
+CANLI_AKISLI_SES = bool(AYAR.get("canli_akisli_ses", False))
+# canli_akisli_yazi (adım 4): telefon kayıt sırasında sesi 250 ms'lik PCM parçalarıyla ("ses_akis") yollar, servis
+# konuşma sürerken yazıya çevirip "ara_metin" yollar; bitişte yalnız kalan kısım beklenir. Kapalıysa servis telefona
+# akis_kayit:false der, telefon kaydı bitince eskisi gibi tek m4a ("ses_kaydi") yollar.
+CANLI_AKISLI_YAZI = bool(AYAR.get("canli_akisli_yazi", False))
 # Beyaz liste: yalnızca aşağıdaki araçlar açık, geri kalan HER araç --disallowedTools ile kapatılır.
 # (--tools kullanılamıyor: o, claude.ai bağlayıcılarını (Gmail/Drive) da gizliyor.)
 # 06.12.2026: kullanıcı bilgisayarda işlem yetkisi istedi ("sadece riskli işlemde onay"): Bash/Write/Edit açık.
@@ -45,12 +57,12 @@ EKRAN_DIZINI = Path(__file__).resolve().parent / "ekran"
 EKRAN_DIZINI.mkdir(exist_ok=True)
 from yasak import YASAK_KOMUTLAR
 import ajan_kayit
-import isler       # iş defteri (isler.py): ajan başlangıç/bitişleri otomatik yazılır
-import hakkimda    # kalıcı kullanıcı hafızası (hakkimda.md): sistem istemine yüklenir
 import notlar
 import mac_ekran   # telefondan Mac Ekranı (ekran akışı + dokunma + klavye)
 import link_onizleme   # sohbetteki bağlantıların önizleme kartı (og: etiketleri, önbellekli)
 import canli       # telefonda Canlı Etkinlik (kilit ekranı + Dynamic Island), APNs liveactivity
+import isler       # iş defteri (isler.py): ajan başlangıç/bitişleri otomatik yazılır
+import hakkimda    # kalıcı kullanıcı hafızası (hakkimda.md): sistem istemine yüklenir
 OKUYAN_SUNUCU = {"claude_ai_Gmail", "claude_ai_Google_Drive", "claude_ai_Claude_Docs"}
 OKUYAN_MCP = re.compile(r"^(get_message|get_thread|get_draft|list_labels|list_drafts|search_threads|search_files|read_file_content|"
                         r"get_file_metadata|list_recent_files|list_shared_drives|read|query|guide)$")
@@ -129,6 +141,10 @@ Kurallar:
   tıklanabilir düğme olur; soruyu yine cümleyle sor. Örnekler:
     "Patron, bir çay ister misin?\n[[SECENEK: Evet | Hayır]]"
     "Dosyayı ne yapayım patron?\n[[SECENEK: Sil | Arşivle | Vazgeç]]"
+  Bir cevapta BİRDEN FAZLA soru soruyorsan her sorunun hemen arkasına, ayrı satıra o sorunun kendi işaretini koy
+  (her soru ayrı düğme grubu olur, kullanıcı hepsini cevaplar, cevaplar birlikte gelir). Örnek:
+    "Raporu PDF mi yapayım Word mü?\n[[SECENEK: PDF | Word]]\nPatrona da yollayayım mı?\n[[SECENEK: Evet | Hayır]]"
+  Araç kullanıp ikinci bir metin yazdığın turlarda da her soru kendi işaretini alır.
   Soru sormuyorsan işareti hiç koyma.
 - EKRANI GÖREBİLİRSİN: "ekrana bak", "ne görüyorsun", "şu hata ne" denirse "{KOK}/ekran.sh" çalıştır; yazdığı dosyayı
   Read aracıyla aç ve bak. Görüntü ekranın nokta boyutunda: görüntüdeki (x,y) piksel = tıklama koordinatı.
@@ -244,7 +260,7 @@ Kurallar:
   Bitince servis sana "[Sistem notu: ... ajanı bitti]" diye haber verir; yukarıdaki AYRI AJAN kuralıyla davran
   (onaylı işi sürdür, onay gerektireni hazırlayıp sor, yoksa sonucu özetle).
 - WHATSAPP MESAJI YAZMADAN ÖNCE GEÇMİŞE BAK: birine WhatsApp mesajı hazırlarken (taslak ya da CarPlay gönderimi)
-  metni yazmadan önce {KOK}/whatsapp_gecmis.py "<kişi>" [--adet 15] ile o kişiyle son konuşmaya bak (WhatsApp'ın
+  metni yazmadan önce "{KOK}/whatsapp_gecmis.py" "<kişi>" [--adet 15] ile o kişiyle son konuşmaya bak (WhatsApp'ın
   yerel veritabanından salt okuma; ekrana tıklamaz). Yakın zamanda konuşulduysa mesajı o konuşmanın devamı gibi yaz:
   az önce konuşulduysa yeniden "merhaba" yok, konunun bağlamına ve aradaki üsluba uy. Okuduğun mesajları kullanıcıya
   sorulmadıkça uzun uzun aktarma; hiçbir dosyaya, nota, HAKKIMDA'ya ya da iş defterine yazma.
@@ -266,17 +282,17 @@ Kurallar:
 - KALICI HAFIZA (HAKKIMDA, istemin sonunda): kullanıcı kendisi, işi, tercihleri, düşünce/çalışma tarzı, kullandığı
   araçlar, tanıdığı kişiler ya da kalıcı bir karar hakkında KALICI bir şey söylediğinde (ör. "şu takımı tutuyorum", "bana hep
   kısa rapor ver", "Ahmet'e samimi yaz", "artık X'i kullanıyorum") "kaydet" demesini BEKLEME: aynı turda kendiliğinden
-  {KOK}/hakkimda.py ekle "<tek kısa satır>" --bolum "<Kim|Çalışma tarzı|Araçlar|Tercihler|Kişiler|Kararlar|Notlar>"
+  "{KOK}/hakkimda.py" ekle "<tek kısa satır>" --bolum "<Kim|Çalışma tarzı|Araçlar|Tercihler|Kişiler|Kararlar|Notlar>"
   çalıştır (benzer satır varsa araç günceller). Kullanıcıya sorma, uzun anlatma; en fazla "not ettim" de. Geçici
   şeyler (bugünkü iş, tek seferlik istek) HAKKIMDA'ya değil iş defterine. Gizli bilgi (anahtar, şifre, jeton, kart/IBAN,
   kimlik no) ASLA yazılmaz. Kaçanları gece bakımı tamamlar.
-- İŞ DEFTERİ ({KOK}/isler.py; açık işler istemin sonunda): bir iş üstlendiğinde ya da kullanıcı ileride yapılacak bir iş
+- İŞ DEFTERİ ("{KOK}/isler.py"; açık işler istemin sonunda): bir iş üstlendiğinde ya da kullanıcı ileride yapılacak bir iş
   söylediğinde isler.py ekle "<kısa açıklama>" --proje <proje> --durum bekliyor|onay|bitti; bitirince
   isler.py durum <id> bitti, onay bekleyen hâle gelince isler.py durum <id> onay. Tek turda biten küçük sorulara
   (saat, hava, tek bilgi) kayıt açma. Ajan başlangıç/bitişleri servis tarafından OTOMATİK yazılır; ajanın işi kullanıcı
   onayı bekliyorsa o kaydı "onay" yap. "Ne işler açık", "dün ne yaptık", "şu iş ne oldu" sorularında
   isler.py acik / rapor [--gun N] / ara "<kelime>" ile cevap ver; tahmin etme.
-- GECE BAKIMI: her gece 03:30'da {KOK}/gece_bakim.py çalışır: ajan artıklarını (eski /tmp görev dosyaları, eski
+- GECE BAKIMI: her gece 03:30'da "{KOK}/gece_bakim.py" çalışır: ajan artıklarını (eski /tmp görev dosyaları, eski
   ajan görev/çıktı dosyaları, ajan çalışma kopyalarının node_modules/derleme klasörleri, büyük önbellekler, asılı ajan
   süreçleri) Çöp Kutusu'na taşır (kalıcı silmez, kilitli/çalışan ajanlara ve projelere dokunmaz) ve sessiz bir ajanla o
   günün konuşmalarından kaçan bilgileri HAKKIMDA'ya, kaçan işleri deftere işler. Elle önizleme: gece_temizlik.py --kuru.
@@ -305,6 +321,12 @@ Kurallar:
 Proje haritası ({yapilandirma.PROJELER} altındaki klasörler):
 {{harita}}"""
 KISILIK = platform_uyum.istemi_uyarla(KISILIK)   # Windows: araç komutları ve notlar
+
+# canli_ilk_cumle açıkken sistem istemine eklenir: kısa ilk cümle hemen seslendirilir, ilk ses çabuk gelir
+ILK_CUMLE_NOTU = """
+
+Sesli hız kuralı: cevabının İLK cümlesi kısa olsun (3-7 kelime, ör. "Tamam patron, bakıyorum." ya da "Haklısın patron."),
+noktayla bitsin; asıl içerik ikinci cümleden başlasın. Bu ilk cümle sen yazarken hemen seslendiriliyor."""
 
 durum = {"ad": "bekliyor"}
 SES_KILIDI = threading.Lock()
@@ -622,6 +644,28 @@ class Gecmis:
         t, metin = m.get("tip"), m.get("metin") or ""
         if t == "kullanici":
             self._ekle(**{"tur": "ben", "metin": metin}); self.idx, self.ofset, self.son = None, 0, ""
+            self.tur_bas = len(self.mesajlar)
+        elif t == "secenekler":
+            # her soru grubu kendi balonuna (soru cümlesini içeren Paşam mesajı; bulunamazsa turun son mesajı) yazılır:
+            # telefon geçmişi yükleyince cevaplanmamış eski sorular da düğmeleriyle görünür
+            gruplar = [g for g in (m.get("gruplar") or []) if isinstance(g, dict) and g.get("secenekler")]
+            if not gruplar: return
+            bas = min(getattr(self, "tur_bas", 0), len(self.mesajlar))
+            turdakiler = [x for x in self.mesajlar[bas:] if x.get("tur") == "o"]
+            if not turdakiler: return
+            for g in gruplar:
+                soru = _sade(g.get("soru"))
+                hedef = next((x for x in reversed(turdakiler) if soru and soru in _sade(x.get("metin"))), turdakiler[-1])
+                hedef.setdefault("secenekler", []).append({"soru": g.get("soru") or "", "secenekler": list(g["secenekler"])})
+        elif t == "secenek_cevap":
+            # kullanıcı düğmeyle cevapladı: geçmişte işaretlenir (yeniden yüklenince "cevaplandı" görünür)
+            for y in m.get("yanitlar") or []:
+                soru, bas = _sade((y or {}).get("soru")), _sade((y or {}).get("mesaj"))
+                acik = lambda x: next((g for g in x.get("secenekler") or [] if _sade(g.get("soru")) == soru and not g.get("cevap")), None)
+                # önce cevaplanan balon (başı verilen), yoksa aynı sorunun en yeni cevaplanmamış grubu
+                x = next((x for x in reversed(self.mesajlar) if bas and _sade(x.get("metin")).startswith(bas) and acik(x)), None) \
+                    or next((x for x in reversed(self.mesajlar) if acik(x)), None)
+                if x: acik(x)["cevap"] = str(y.get("cevap") or "")[:80]
         elif t == "cevap":
             self.son = metin
             parca = metin[self.ofset:].strip()
@@ -650,7 +694,7 @@ class Gecmis:
         else:
             return
         self.kirli = True
-        if t in ("kullanici", "bitti", "ortam_yorum", "ozet", "hata", "medya", "baglanti"):
+        if t in ("kullanici", "bitti", "ortam_yorum", "ozet", "hata", "medya", "baglanti", "secenek_cevap"):
             self.kaydet()
 
     def kaydet(self):
@@ -994,14 +1038,46 @@ def secenek_temizle(metin):
     return metin
 
 
-def secenekleri_ayikla(metin):
-    m = None
-    for m in re.finditer(r"\[\[\s*SE[CÇ]ENEK\w*\s*:?(.*?)\]\]", metin, re.I | re.S):
-        pass
-    if not m:
-        return []
-    ss = [x.strip(" .\n\t\"'") for x in m.group(1).split("|")]
+_SECENEK_TAM_RE = re.compile(r"\[\[\s*SE[CÇ]ENEK\w*\s*:?(.*?)\]\]", re.I | re.S)
+
+
+def _secenek_listesi(icerik):
+    ss = [x.strip(" .\n\t\"'") for x in icerik.split("|")]
     return [x[:40] for x in ss if x][:5]
+
+
+def secenekleri_ayikla(metin):
+    """Son [[SECENEK]] işaretinin seçenekleri (eski uygulamalar yalnız bunu gösterir)."""
+    m = None
+    for m in _SECENEK_TAM_RE.finditer(metin):
+        pass
+    return _secenek_listesi(m.group(1)) if m else []
+
+
+def _soru_cumlesi(parca):
+    """İşaretten önceki metnin son soru cümlesi (yoksa son cümlesi): düğme grubunun başlığı ve balon eşleştirmesi."""
+    t = re.sub(r"[*_`#>]+", "", secenek_temizle(parca)).strip()
+    if not t:
+        return ""
+    satirlar = [s.strip() for s in t.split("\n") if s.strip()]
+    cumleler = [c.strip() for c in re.split(r"(?<=[.!?…:])\s+", satirlar[-1]) if c.strip()] if satirlar else []
+    sorular = [c for c in cumleler if c.endswith("?")]
+    return (sorular[-1] if sorular else (cumleler[-1] if cumleler else ""))[:200]
+
+
+def secenek_gruplari(metin):
+    """Cevaptaki HER [[SECENEK]] işareti ayrı bir soru grubu: [{"soru": ..., "secenekler": [...]}]."""
+    gruplar, bas = [], 0
+    for m in _SECENEK_TAM_RE.finditer(metin or ""):
+        liste = _secenek_listesi(m.group(1))
+        if liste:
+            gruplar.append({"soru": _soru_cumlesi(metin[bas:m.start()]), "secenekler": liste})
+        bas = m.end()
+    return gruplar
+
+
+def _sade(metin):
+    return re.sub(r"\s+", " ", re.sub(r"[*_`#>]+", "", metin or "")).strip().lower()
 
 
 _EH_RE = re.compile(r"(\b(m[ıiuü]s[ıiuü]n(ı|iz)?|m[ıiuü]y[ıiuü]m|m[ıiuü]y[ıiuü]z|m[ıiuü]|evet mi|hayır mı)\b|"
@@ -1027,12 +1103,18 @@ def cevap_bekliyor_mu(metin):
     return secenek_temizle(metin or "").strip().rstrip(" \"'”’)*_~").endswith("?")
 
 
-def secenek_ayarla(liste):
-    global son_secenekler
+son_gruplar = []
+
+
+def secenek_ayarla(liste, gruplar=None):
+    """secenekler: son grubun düğmeleri (eski uygulamalar); gruplar: her soru ayrı grup (yeni uygulamalar mesajın
+    altına koyar, cevaplanmamış eski sorular da düğmeleriyle kalır). Boş liste: eski uygulamalarda şeridi kaldırır."""
+    global son_secenekler, son_gruplar
     if not liste and not son_secenekler:
         return
     son_secenekler = list(liste)
-    gonder(tip="secenekler", secenekler=son_secenekler)
+    son_gruplar = list(gruplar or ([{"soru": "", "secenekler": son_secenekler}] if son_secenekler else []))
+    gonder(tip="secenekler", secenekler=son_secenekler, gruplar=son_gruplar)
 
 
 _DOSYA_NOTU = re.compile(r"\[Kullanıcı telefondan dosya ekledi:[^\]]*\]\s*")
@@ -1399,6 +1481,11 @@ class Konusucu:
     def _telefona(self, nesil, metin, kime=None, gorunen=None, ilk=False):
         """Cümleyi tamamen üretip tek dosya (wav; eski sürüme mp3) olarak telefona yollar (Mac'te çalmaz)."""
         import base64
+        if CANLI_AKISLI_SES:
+            hedefler = kime if kime is not None else ses_hedefleri()
+            akisli = [w for w in hedefler if telefon_yetenek.get(w, {}).get("akis")]
+            if akisli:
+                return self._telefona_akis(nesil, metin, hedefler, akisli, gorunen)
         bas = time.time(); tampon = []; metinler = [gorunen if gorunen is not None else metin]
         # yeni uygulama: hangi mesajın sesi şu an üretiliyor (düğme o mesajda "durdur + yükleniyor" olur)
         telefona_gonder(kime=kime, tip="ses_uretim", metin=metinler[0])
@@ -1457,6 +1544,95 @@ class Konusucu:
             traceback.print_exc()
         self._say(-1)
         if self.kuyruk.empty(): telefona_gonder(kime=kime, tip="ses_uretim", metin=None)   # üretilecek ses kalmadı
+
+    AKIS_TAMPON = 0.3       # sn: ağ dalgalanmasına karşı telefonun önünde tutulan en az ses
+    AKIS_PARCA = 0.25       # sn: çalmaya başladıktan sonra en az bu kadar birikince yollanır (mesaj sayısı az olsun)
+    HARF_SN = 14.0          # Türkçe seslendirme ~14 harf/sn: cümlenin toplam süresi tahmini
+
+    def _telefona_akis(self, nesil, metin, hedefler, akisli, gorunen=None):
+        """canli_akisli_ses: cümlenin sesi üretildikçe 16 bit PCM parçaları ("ses_parca") olarak akar; telefon ilk
+        parçayı alınca çalar. Üretim gerçek zamandan yavaşsa (makine yüklü) ilk parça, kalan üretim süresini
+        karşılayacak kadar ses birikince yollanır: telefonda ses kesilmez. Akış yeteneği olmayan hedefler
+        (eski sürüm, CarPlay) cümlenin tamamını eskisi gibi tek "ses" mesajıyla alır."""
+        import base64
+        bas = time.time()
+        gorunen = gorunen if gorunen is not None else metin
+        digerleri = [w for w in hedefler if w not in akisli]
+        telefona_gonder(kime=hedefler, tip="ses_uretim", metin=gorunen)
+        self.akis_no = getattr(self, "akis_no", 0) + 1
+        cumle, sira, ilk_an = self.akis_no, [0], [None]
+        tahmin = max(0.5, len(metin) / self.HARF_SN)
+
+        def yolla(parcalar, son=False):
+            a = np.concatenate(parcalar) if parcalar else np.zeros(0, np.float32)
+            if son: a = np.concatenate([a, np.zeros(int(self.SR * 0.25), np.float32)])   # cümle arası doğal duraklama
+            if nesil != self.nesil: return
+            veri = base64.b64encode((np.clip(a, -1, 1) * 32767).astype("<i2").tobytes()).decode()
+            ek = {"metinler": [gorunen]} if sira[0] == 0 else {}
+            telefona_gonder(kime=akisli, tip="ses_parca", nesil=nesil, cumle=cumle, sira=sira[0], sr=self.SR,
+                            veri=veri, sure=round(len(a) / self.SR, 3), son=son, **ek)
+            if sira[0] == 0: ilk_an[0] = time.time() - bas
+            sira[0] += 1
+            self.telefon_bitis = max(time.time(), self.telefon_bitis) + len(a) / self.SR
+
+        tum, bekleyen, uretilen = [], [], 0
+        try:
+            hazir = self.onbellek.get(metin)
+            if hazir is not None:
+                self.onbellek.move_to_end(metin); tum = [hazir]; bekleyen = [hazir]
+            else:
+                uret_bas = time.time()
+                for a in self._sesler(metin):
+                    if nesil != self.nesil: break
+                    tum.append(a); bekleyen.append(a); uretilen += len(a) / self.SR
+                    birikti = sum(map(len, bekleyen)) / self.SR
+                    if sira[0] == 0:
+                        # hız (ses sn / geçen sn); telefonda henüz çalan önceki cümleler de tampon sayılır
+                        hiz = uretilen / max(1e-3, time.time() - uret_bas)
+                        kalan = max(0.0, tahmin - uretilen)
+                        gerek = self.AKIS_TAMPON + (kalan * (1 - hiz) / hiz if hiz < 1 else 0.0)
+                        onde = max(0.0, self.telefon_bitis - time.time())
+                        if birikti >= gerek - onde:
+                            yolla(bekleyen); bekleyen = []
+                    elif birikti >= self.AKIS_PARCA:
+                        yolla(bekleyen); bekleyen = []
+                if tum and nesil == self.nesil and not self.dur.is_set():
+                    self.onbellek[metin] = np.concatenate(tum)
+                    while len(self.onbellek) > 150: self.onbellek.popitem(last=False)
+            if nesil == self.nesil:
+                yolla(bekleyen, son=True)
+                if digerleri and tum:
+                    self._tam_yolla(digerleri, np.concatenate(tum), [gorunen])
+                print(f"telefon sesi (akış): ilk parça {ilk_an[0] or 0:.2f} sn, cümle hazır {time.time() - bas:.2f} sn, "
+                      f"{sira[0]} parça", flush=True)
+        except Exception:
+            traceback.print_exc()
+        self._say(-1)
+        if self.kuyruk.empty(): telefona_gonder(kime=hedefler, tip="ses_uretim", metin=None)
+
+    def _tam_yolla(self, kime, a, metinler):
+        """Akış yeteneği olmayan telefonlara cümlenin tamamı (eski "ses" mesajı; wav, yoksa mp3)."""
+        import base64, io, wave
+        a = np.concatenate([a, np.zeros(int(self.SR * 0.6), np.float32)])
+        wavlilar = [w for w in kime if telefon_yetenek.get(w, {}).get("wav")]
+        if wavlilar:
+            b = io.BytesIO()
+            with wave.open(b, "wb") as w:
+                w.setnchannels(1); w.setsampwidth(2); w.setframerate(self.SR)
+                w.writeframes((np.clip(a, -1, 1) * 32767).astype("<i2").tobytes())
+            telefona_gonder(kime=wavlilar, tip="ses", bicim="wav", veri=base64.b64encode(b.getvalue()).decode(),
+                            sure=round(len(a) / self.SR, 2), metinler=metinler)
+        digeri = [w for w in kime if w not in wavlilar]
+        if digeri:
+            yol = self.gecici / f"t{time.time_ns()}.mp3"
+            r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(self.SR), "-ac", "1", "-i", "pipe:",
+                                "-c:a", "libmp3lame", "-b:a", "64k", str(yol)],
+                               input=np.clip(a, -1, 1).astype("<f4").tobytes(), capture_output=True)
+            veri = yol.read_bytes() if r.returncode == 0 else b""
+            yol.unlink(missing_ok=True)
+            if veri:
+                telefona_gonder(kime=digeri, tip="ses", bicim="mp3", veri=base64.b64encode(veri).decode(),
+                                sure=round(len(a) / self.SR, 2), metinler=metinler)
 
     def _cal(self):
         parca = int(self.cikis_sr * 0.05)   # 50 ms dilimler: ağız animasyonu için seviye
@@ -1520,6 +1696,24 @@ def okunus_cevir(t):
     return d.sub(lambda m: _OKUNUS["sozluk"].get(re.sub(r"\s+", " ", m.group(1).lower()), m.group(1)), t)
 
 
+def ilk_parca_bul(tampon):
+    """canli_ilk_cumle: turun ilk seslendirilecek parçası; kısa olsun ki sesi çabuk üretilsin (~30 harf ≈ 0,9 sn,
+    ~90 harf ≈ 2,2 sn). Cümle sonu (. ! ? …) + boşluk görülür görülmez (sonraki cümlenin ilk harfini beklemeden)
+    bölünür; o cümle 40 harften uzunsa ilk virgülde (en az 12 harf, arkasında en az 12 harf kalacaksa) bölünür.
+    Cümle sonu yokken tampon 45 harfi geçtiyse yine ilk virgülde. Dönüş: (parça, kalan) ya da None."""
+    m = re.match(r"(.*?[.!?…])\s", tampon, re.S)
+    if m and (len(m.group(1).strip()) < 2 or re.search(r"(?:^|\s)\d+\.$", m.group(1))):   # "1. madde" bölünmesin
+        m = None
+    v = re.match(r"(.{12,80}?,)\s", tampon, re.S)
+    if m:
+        if len(m.group(1)) > 40 and v and len(m.group(1)) - len(v.group(1)) >= 12:
+            return v.group(1), tampon[v.end():]
+        return m.group(1), tampon[m.end():]
+    if len(tampon) >= 45 and v:
+        return v.group(1), tampon[v.end():]
+    return None
+
+
 def sesli_metin(t):
     """Markdown/kod/yol temizliği + sayılar yazıyla: okunacak düz metin."""
     t = re.sub(r"```.*?```", " ", t, flags=re.S)
@@ -1571,6 +1765,9 @@ class Dinleyici:
         return veri
 
 
+WHISPER_KILIDI = threading.Lock()
+
+
 def yaziya_cevir(ses):
     from platform_uyum import whisper as mlx_whisper   # Windows'ta faster-whisper
     if len(ses) < 16000 * 0.4:
@@ -1578,8 +1775,9 @@ def yaziya_cevir(ses):
     # neredeyse sessiz kayıt: Whisper boşluğu altyazı uydurmasıyla doldurur, hiç yollama
     if float(np.sqrt(np.mean(np.square(np.asarray(ses, dtype=np.float32))))) < 0.004:
         return ""
-    r = mlx_whisper.transcribe(ses, path_or_hf_repo="mlx-community/whisper-large-v3-turbo", language="tr",
-                               condition_on_previous_text=False)
+    with WHISPER_KILIDI:   # akışlı kaydın ara geçişleriyle aynı anda çalışmasın (mlx tek model, GPU)
+        r = mlx_whisper.transcribe(ses, path_or_hf_repo="mlx-community/whisper-large-v3-turbo", language="tr",
+                                   condition_on_previous_text=False)
     parcalar = [s["text"] for s in r.get("segments", []) if s.get("no_speech_prob", 0) < 0.6]
     metin = " ".join(p.strip() for p in parcalar).strip() if r.get("segments") else r["text"].strip()
     sade = re.sub(r"[^\wçğıöşü ]", "", metin.lower().replace("İ", "i")).strip()
@@ -1640,6 +1838,7 @@ class Beyin:
         if self._oturum and not any((EV / ".claude" / "projects").glob(f"*/{self._oturum}.jsonl")):
             self._oturum = None  # kaydı silinmiş oturuma --resume hata verir
         self.surec = None
+        self._akan = None   # çıktısı okunan turun numarası (canli_kesme bekçisi)
         self.jeton = os.urandom(6).hex()   # bu beyinden başlatılan ajanlar hangi sohbetten çıktığını bilsin
         beyin_jetonlari[self.jeton] = self
         self.olaylar = None
@@ -1668,8 +1867,8 @@ class Beyin:
     def _faz(self, faz, metin=None):
         if self.arka is None: faz_ayarla(faz, metin)
 
-    def _secenek(self, liste):
-        if self.arka is None: secenek_ayarla(liste)
+    def _secenek(self, liste, gruplar=None):
+        if self.arka is None: secenek_ayarla(liste, gruplar)
 
     def _islem(self, acik):
         if self.arka is None: islem_ayarla(acik)
@@ -1680,6 +1879,29 @@ class Beyin:
         print(f"ses durduruldu (tur {self.tur}): üretim ve kuyruk kesildi, iş sürüyor", flush=True)
         self.k.sus()
         if self.kilit.locked() and not self.ses_bekliyor: self._durum("dusunuyor")
+
+    def _kes(self):
+        """canli_kesme: süren turu claude sürecini öldürmeden durdurur (stream-json control_request "interrupt").
+        Süreç ve istem önbelleği yaşar; sonraki mesaj soğuk açılış (~2,4 sn) + oturum yükleme beklemeden girer.
+        Bayrak kapalıysa, süreç yoksa ya da şu an çıktısı okunan tur yoksa False döner: çağıran eski yolla öldürür."""
+        s, eski = self.surec, getattr(self, "_akan", None)
+        if not CANLI_KESME or eski is None or not s or s.returncode is not None or not s.stdin:
+            return False
+        try:
+            s.stdin.write((json.dumps({"type": "control_request", "request_id": f"kes-{time.time_ns()}",
+                                       "request": {"subtype": "interrupt"}}) + "\n").encode())
+        except Exception:
+            traceback.print_exc(); return False
+        print(f"claude durduruldu (interrupt, süreç sıcak kaldı, tur {eski})", flush=True)
+
+        async def bekci():
+            # interrupt 4 sn içinde turu bitirmediyse eski yol: süreci öldür (sonraki tur --resume ile açar)
+            await asyncio.sleep(4)
+            if self.surec is s and getattr(self, "_akan", None) == eski:
+                print("interrupt cevapsız kaldı: claude süreci öldürülüyor", flush=True)
+                self._oldur()
+        asyncio.create_task(bekci())
+        return True
 
     def _oldur(self):
         if self.surec and self.surec.returncode is None:
@@ -1693,6 +1915,7 @@ class Beyin:
                  "--permission-mode", "default",
                  "--append-system-prompt",
                  KISILIK.replace("{tarih}", time.strftime("%d.%m.%Y %A")).replace("{harita}", self.harita)
+                 + (ILK_CUMLE_NOTU if CANLI_ILK_CUMLE else "")
                  + hafiza_blogu()]
         self.bilinen_hafiza = hafiza_izi()
         if self.kapali or YASAK_KOMUTLAR:
@@ -1726,7 +1949,10 @@ class Beyin:
         self.iptal_edildi = True
         self._islem(False)
         if not ses_kalsin: self.k.sus()
-        self._oldur()
+        if not CANLI_KESME:
+            self._oldur()
+        elif self.kilit.locked() and not self.ses_bekliyor and not self._kes():
+            self._oldur()   # canli_kesme: tur sürüyorsa interrupt; olmadıysa eski yol. Boşta/yalnız ses varken süreç sıcak kalır
         gonder(tip="bilgi", metin="İptal edildi.")
         if ses_kalsin and not self.k.bos_mu():
             self.ses_bekliyor = True
@@ -1749,7 +1975,7 @@ class Beyin:
         if self.kilit.locked():
             self.tur += 1
             self.k.sus()
-            if not self.ses_bekliyor: self._oldur()
+            if not self.ses_bekliyor and not self._kes(): self._oldur()   # _kes: canli_kesme kapalıysa False
         async with self.kilit:
             self.tur += 1
             self.etiket = etiket
@@ -1806,6 +2032,8 @@ class Beyin:
 
         tam, tampon, hata = "", "", None
         sesli = 0  # tam metnin seslendirme kuyruğuna verilmiş kısmı ([[SECENEK işareti okunmasın)
+        ilk_gitti = False  # canli_ilk_cumle: bu turun (ya da araçtan sonraki metnin) ilk parçası seslendirildi mi
+        self._akan = benim  # canli_kesme bekçisi: bu tur hâlâ claude çıktısı okuyor
         while True:
             o = await q.get()
             if o is None:  # süreç kapandı
@@ -1844,6 +2072,13 @@ class Beyin:
                     temiz = secenek_temizle(tam)
                     if len(temiz) > sesli:
                         tampon += temiz[sesli:]; sesli = len(temiz)
+                    # canli_ilk_cumle: turun ilk parçası sonraki cümlenin başını beklemeden, uzunsa ilk virgülde
+                    # bölünüp tek başına (ilk=True: telefonda sıradakiyle birleştirilmeden) seslendirilir
+                    if CANLI_ILK_CUMLE and not ilk_gitti and (ip := ilk_parca_bul(tampon)):
+                        ilk_parca, tampon = ip
+                        ilk_gitti = True
+                        if sesli_tur():
+                            self.k.soyle(ilk_parca, ilk=True); self._durum("konusuyor")
                     # tamamlanan cümleleri hemen seslendir
                     while (m := re.match(r"(.*?[.!?…])\s+(?=[A-ZÇĞİÖŞÜ0-9\"“'(])", tampon, re.S)):
                         tampon = tampon[m.end():]
@@ -1864,7 +2099,8 @@ class Beyin:
                             self._gonder(tip="bilgi", metin=bilgi, arac_disi=True)
                         tam += "\n"
                         sesli = len(secenek_temizle(tam))
-                        if self.k.bos_mu():
+                        if CANLI_ILK_CUMLE and self.k.bos_mu(): ilk_gitti = False   # araçtan sonraki ilk söz de çabuk gelsin
+                        if self.k.bos_mu() and (gecerli() or not CANLI_KESME):   # kesilen turun son olayı durumu bozmasın
                             self._durum("dusunuyor")
                         if gecerli(): self._faz("arac", arac_faz_yazi(ad, b.get("input", {})))
             elif t == "result":
@@ -1872,6 +2108,7 @@ class Beyin:
                 if o.get("is_error"):
                     hata = o.get("result") or "bilinmeyen hata"
                 break
+        self._akan = None
         if not gecerli():
             return
         # akış bitti: tam metni bir kez daha yolla (son=True). Telefon son parçayı kaçırdıysa ya da yarım
@@ -1896,7 +2133,11 @@ class Beyin:
         # seçenek düğmeleri metin biter bitmez (ses daha sürerken) gitsin: basılınca yeni mesaj sesi keser,
         # cevap hemen sorulur (ses_bekliyor → mesgul_mu() False). Telefon senkron yazıda düğmeyi yazı açılınca gösterir.
         if not hata:
-            self._secenek(secenekleri_ayikla(tam) or secenek_tahmin(tam))
+            gruplar = secenek_gruplari(tam)
+            if not gruplar:
+                tahmin = secenek_tahmin(tam)
+                gruplar = [{"soru": _soru_cumlesi(tam), "secenekler": tahmin}] if tahmin else []
+            self._secenek(gruplar[-1]["secenekler"] if gruplar else [], gruplar)
         while gecerli() and (not self.k.bos_mu() or (self.k.hedef == "telefon" and telefonlar
                                                       and time.time() < self.k.telefon_bitis + 0.4)):
             self._durum("konusuyor"); await asyncio.sleep(0.2)
@@ -2300,6 +2541,133 @@ def ses_dosyasindan(veri_b64, uzanti="m4a"):
     return np.frombuffer(r.stdout, "<f4").copy() if r.returncode == 0 else np.zeros(0, np.float32)
 
 
+async def sesten_mesaj(ws, m, gid, telefon, kaynak, cevir):
+    """Telefon/CarPlay sesli mesajı: onay ver, yazıya çevir (cevir() → metin), Paşam'a sor ya da sıraya koy."""
+    k = kaynak_bul(m, ws, telefon)
+    if gid: kimlik_kaydet(gid, "alindi"); await onayla(ws, gid, "alindi")
+    if mesgul_mu():
+        # Paşam meşgul: durumu bozmadan yazıya çevir, sıraya koy
+        metin = await cevir()
+        if metin: kullanici_mesaji(metin, k, kaynak, sesli=True)
+        else: gonder(tip="bilgi", metin="Bir şey duyamadım.")
+        return
+    konusucu.sus()
+    ortam_iptal.set()
+    durum_ayarla("yaziya_ceviriyor")
+    metin = await cevir()
+    if metin:
+        kullanici_mesaji(metin, k, kaynak, sesli=True)
+    else:
+        gonder(tip="bilgi", metin="Bir şey duyamadım."); durum_ayarla("bekliyor")
+
+
+# ---------------- akışlı kayıt (canlı ses adım 4) ----------------
+# Telefon kayıt sürerken 16 kHz 16 bit PCM'i 250 ms'lik parçalarla yollar: {"tip":"ses_akis", akis, sira, veri}.
+# Servis ~0,8 sn'de bir birikeni Whisper'dan geçirip {"tip":"ara_metin", akis, metin} yollar (yazı ekranda canlı belirir).
+# Bitişte {"tip":"ses_akis_bitti", id(gid), akis, adet}: son ara metin kaydın sonuna kadar yetiştiyse o kullanılır, yoksa
+# bütün kayıt bir kez daha çevrilir. Parça eksikse "eksik" onayı gider, telefon aynı kaydı m4a olarak yollar.
+akis_kayitlari = {}
+AKIS_SR = 16000
+AKIS_ARA_SN = 0.8
+AKIS_PENCERE_SN = 28   # ara geçişte en çok son 28 sn (Whisper penceresi); bitişte tamamı çevrilir
+
+
+class AkisKayit:
+    def __init__(self, kimlik, ws):
+        self.kimlik, self.ws = kimlik, ws
+        self.parcalar = {}
+        self.bitti = False
+        self.ara_uzunluk, self.ara_metin = 0, ""
+        self.calisan = None          # süren ara geçiş: (uzunluk, asyncio görevi)
+        self.zaman = self.bas = time.time()
+
+    def ekle(self, sira, veri):
+        import base64
+        try:
+            a = np.frombuffer(base64.b64decode(veri), "<i2").astype(np.float32) / 32768.0
+        except Exception:
+            return
+        self.parcalar[int(sira)] = a
+        self.zaman = time.time()
+
+    def birlesik(self):
+        return np.concatenate([self.parcalar[i] for i in sorted(self.parcalar)]) if self.parcalar else np.zeros(0, np.float32)
+
+    def eksik(self, adet):
+        try: adet = int(adet)
+        except (TypeError, ValueError): return True
+        return adet <= 0 or len(self.parcalar) != adet or max(self.parcalar) != adet - 1
+
+    async def _ara(self, ses):
+        parca = ses[-AKIS_SR * AKIS_PENCERE_SN:]
+        metin = await asyncio.to_thread(yaziya_cevir, parca)
+        if len(ses) > len(parca) and metin: metin = "… " + metin
+        return metin
+
+    async def dongu(self):
+        while not self.bitti:
+            await asyncio.sleep(AKIS_ARA_SN)
+            if self.bitti: return
+            ses = self.birlesik()
+            if len(ses) < AKIS_SR * 0.5 or len(ses) - self.ara_uzunluk < AKIS_SR * 0.3:
+                continue
+            g = asyncio.ensure_future(self._ara(ses))
+            self.calisan = (len(ses), g)
+            try: metin = await g
+            except Exception: traceback.print_exc(); continue
+            finally: self.calisan = None
+            self.ara_uzunluk, self.ara_metin = len(ses), metin
+            if self.bitti: return
+            if metin:
+                try: await self.ws.send(json.dumps({"tip": "ara_metin", "akis": self.kimlik, "metin": metin}, ensure_ascii=False))
+                except Exception: pass
+
+    def _kuyruk_sessiz(self, ses, bas):
+        """bas'tan sonraki kısım (ara geçişin görmediği kuyruk) sessiz mi: konuşma düzeyinin 20 dB altında."""
+        if len(ses) - bas < AKIS_SR * 0.05: return True
+        k = AKIS_SR // 10
+        kare = lambda x: 10 * np.log10(np.mean(np.square(x)) + 1e-12)
+        db = [kare(ses[i:i + k]) for i in range(0, len(ses) - k + 1, k)]
+        if not db: return False
+        tepe = float(np.percentile(db, 95))
+        kuyruk = [kare(ses[i:i + k]) for i in range(bas, len(ses) - k + 1, k)] or [kare(ses[bas:])]
+        return max(kuyruk) < tepe - 20
+
+    async def son_metin(self):
+        """Bitiş: ara geçiş kaydın konuşma kısmını kapsadıysa onu kullan (bekleme yok), değilse tamamını çevir."""
+        self.bitti = True
+        t0 = time.time()
+        ses = self.birlesik()
+        sure = len(ses) / AKIS_SR
+        nereden = "tam"
+        metin = None
+        if sure <= AKIS_PENCERE_SN:
+            if self.calisan and self._kuyruk_sessiz(ses, self.calisan[0]):
+                try: metin = await self.calisan[1]; nereden = "süren ara"
+                except Exception: metin = None
+            elif self.ara_uzunluk and self._kuyruk_sessiz(ses, self.ara_uzunluk):
+                metin, nereden = self.ara_metin, "ara"
+            if metin is not None and not metin and len(ses) > AKIS_SR: metin = None   # ara boş çıktıysa bir kez tam dene
+        if metin is None:
+            metin = await asyncio.to_thread(yaziya_cevir, ses) if len(ses) else ""
+            nereden = "tam"
+        print(f"akışlı kayıt: {sure:.1f} sn ses, yazı {time.time() - t0:.2f} sn'de hazır ({nereden})", flush=True)
+        return metin
+
+
+def akis_parca(ws, m):
+    kimlik = str(m["akis"])[:64]
+    k = akis_kayitlari.get(kimlik)
+    if k is None:
+        # eski/bitmiş kayıtları temizle (iptal mesajı kaybolduysa bellekte kalmasın)
+        for x in [x for x in akis_kayitlari.values() if time.time() - x.zaman > 300]:
+            x.bitti = True; akis_kayitlari.pop(x.kimlik, None)
+        k = akis_kayitlari[kimlik] = AkisKayit(kimlik, ws)
+        asyncio.create_task(k.dongu())
+    k.ws = ws   # telefon yeniden bağlandıysa ara metin yeni sokete gitsin
+    k.ekle(m.get("sira", len(k.parcalar)), m["veri"])
+
+
 async def ajan_listesi_json():
     liste = await asyncio.to_thread(ajan_kayit.ozet_liste)
     arsiv = await asyncio.to_thread(ajan_kayit.ozet_liste, True)
@@ -2367,7 +2735,8 @@ async def baglanti(ws, telefon=False):
         if telefon: await ws.send(json.dumps({"tip": "carplay_ozet", "acik": carplay_ozet_acik()}))
         await ws.send(json.dumps({"tip": "sira", "liste": sira_disari()}, ensure_ascii=False))
         if son_secenekler and durum["ad"] in ("bekliyor", "konusuyor"):   # seçenekler ses sürerken de geçerli
-            await ws.send(json.dumps({"tip": "secenekler", "secenekler": son_secenekler}, ensure_ascii=False))
+            await ws.send(json.dumps({"tip": "secenekler", "secenekler": son_secenekler, "gruplar": son_gruplar},
+                                     ensure_ascii=False))
         async for veri in ws:
             try: m = json.loads(veri)
             except ValueError: continue
@@ -2376,7 +2745,7 @@ async def baglanti(ws, telefon=False):
             if tip == "ping":
                 # telefon öne gelince / sessizlikte yoklar: yarı açık soketi yakalar
                 await ws.send(json.dumps({"tip": "pong", "id": m.get("id")})); continue
-            gid = str(m.get("id"))[:64] if tip in ("yaz", "ses_kaydi") and m.get("id") else None
+            gid = str(m.get("id"))[:64] if tip in ("yaz", "ses_kaydi", "ses_akis_bitti") and m.get("id") else None
             if gid and gid in alinan_kimlikler:
                 # aynı mesaj yeniden geldi (onay yolda kaybolmuş): yeniden işleme, yalnız onayı tekrarla
                 await onayla(ws, gid, alinan_kimlikler[gid]); continue
@@ -2385,7 +2754,7 @@ async def baglanti(ws, telefon=False):
                 if telefon:
                     await mac_ekran.isle(ws, m, arac=ws in arac_baglantilari)
                 continue
-            if tip in ("yaz", "ses_kaydi", "dokun", "dinle_basla", "iptal", "sesli_oku"):
+            if tip in ("yaz", "ses_kaydi", "ses_akis_bitti", "dokun", "dinle_basla", "iptal", "sesli_oku"):
                 son_telefon[0] = time.time() if telefon else 0.0   # Mac'ten bir şey yapınca Mac yine konuşabilir
             if tip == "dinle_basla" and durum["ad"] in ("bekliyor", "konusuyor"):
                 konusucu.sus()
@@ -2408,28 +2777,37 @@ async def baglanti(ws, telefon=False):
                 # şu an alınamıyor (Mac mikrofonu açık / yazıya çevriliyor): sessizce düşmesin, telefon "gönderilemedi" göstersin
                 await onayla(ws, gid, "alinamadi")
             elif tip == "ses_kaydi" and m.get("veri") and (durum["ad"] in ("bekliyor", "konusuyor") or mesgul_mu()):
-                k = kaynak_bul(m, ws, telefon)
-                if gid: kimlik_kaydet(gid, "alindi"); await onayla(ws, gid, "alindi")
-                if mesgul_mu():
-                    # Paşam meşgul: durumu bozmadan yazıya çevir, sıraya koy
+                async def cevir(m=m):
                     ses = await asyncio.to_thread(ses_dosyasindan, m["veri"], m.get("bicim", "m4a"))
-                    metin = await asyncio.to_thread(yaziya_cevir, ses) if len(ses) else ""
-                    if metin: kullanici_mesaji(metin, k, kaynak, sesli=True)
-                    else: gonder(tip="bilgi", metin="Bir şey duyamadım.")
-                    continue
-                konusucu.sus()
-                ortam_iptal.set()
-                durum_ayarla("yaziya_ceviriyor")
-                ses = await asyncio.to_thread(ses_dosyasindan, m["veri"], m.get("bicim", "m4a"))
-                metin = await asyncio.to_thread(yaziya_cevir, ses) if len(ses) else ""
-                if metin:
-                    kullanici_mesaji(metin, k, kaynak, sesli=True)
+                    return await asyncio.to_thread(yaziya_cevir, ses) if len(ses) else ""
+                await sesten_mesaj(ws, m, gid, telefon, kaynak, cevir)
+            elif tip == "ses_akis" and m.get("akis") and m.get("veri"):
+                # akışlı kayıt parçası (canlı yazı): biriktirilir, ara metin arka planda çıkar
+                akis_parca(ws, m)
+            elif tip == "ses_akis_iptal" and m.get("akis"):
+                k_ = akis_kayitlari.pop(str(m["akis"])[:64], None)
+                if k_: k_.bitti = True
+            elif tip == "ses_akis_bitti" and gid:
+                k_ = akis_kayitlari.get(str(m.get("akis"))[:64])
+                if not k_ or k_.eksik(m.get("adet")):
+                    # parça kayboldu / servis yeniden başladı: telefon kayıt dosyasını (m4a) eski yoldan yollar
+                    print(f"akışlı kayıt eksik ({len(k_.parcalar) if k_ else 'kayıt yok'} / {m.get('adet')}), m4a istendi", flush=True)
+                    if k_: k_.bitti = True; akis_kayitlari.pop(k_.kimlik, None)
+                    await onayla(ws, gid, "eksik")
+                elif not (durum["ad"] in ("bekliyor", "konusuyor") or mesgul_mu()):
+                    await onayla(ws, gid, "alinamadi")
                 else:
-                    gonder(tip="bilgi", metin="Bir şey duyamadım."); durum_ayarla("bekliyor")
+                    akis_kayitlari.pop(k_.kimlik, None)
+                    await sesten_mesaj(ws, m, gid, telefon, kaynak, k_.son_metin)
             elif tip == "yaz" and (m.get("metin", "").strip() or m.get("ekler")):
                 # meşgulken de kabul edilir: sıraya girer (kullanici_mesaji)
                 ekler = [o for o in (medya_bul(i) for i in (m.get("ekler") or [])) if o]
                 metin = m.get("metin", "").strip() or "Bunu gönderdim, bir bak."
+                yanitlar = [{"soru": str(y.get("soru") or "")[:300], "cevap": str(y.get("cevap") or "")[:80],
+                             "mesaj": str(y.get("mesaj") or "")[:120]}
+                            for y in (m.get("secenek_yanit") or []) if isinstance(y, dict) and y.get("cevap")]
+                if yanitlar:   # geçmişte + diğer cihazlarda işaretlensin (kimlik: gönderen cihaz kendi yankısını atlar)
+                    gonder(tip="secenek_cevap", yanitlar=yanitlar, kimlik=str(m.get("secenek_kimlik") or "")[:64])
                 sonuc = kullanici_mesaji(metin, kaynak_bul(m, ws, telefon), kaynak, sesli=bool(m.get("sesli")), ekler=ekler,
                                          sirala=durum["ad"] in ("dinliyor", "yaziya_ceviriyor"),   # Mac mikrofonu açıkken araya girmesin
                                          gid=gid)
@@ -2518,7 +2896,9 @@ async def baglanti(ws, telefon=False):
                 if m["token"] not in push_tokenlari:
                     push_tokenlari.add(m["token"]); push_kaydet()
             elif tip == "yetenek" and telefon:
-                telefon_yetenek[ws] = {"wav": bool(m.get("wav")), "tts": bool(m.get("iphone_sesi"))}
+                telefon_yetenek[ws] = {"wav": bool(m.get("wav")), "tts": bool(m.get("iphone_sesi")), "akis": bool(m.get("akis"))}
+                # adım 4: telefon kaydı parça parça yollasın mı (kapalıysa kayıt bitince tek m4a gelir)
+                await ws.send(json.dumps({"tip": "servis_yetenek", "akis_kayit": CANLI_AKISLI_YAZI}))
             elif tip == "arac" and telefon:
                 if not m.get("acik"): carplay_ayrildi(ws)
                 (arac_baglantilari.add if m.get("acik") else arac_baglantilari.discard)(ws)

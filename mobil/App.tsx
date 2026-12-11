@@ -6,7 +6,7 @@ import Svg, { Path } from 'react-native-svg';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, Animated, AppState, Image, FlatList, Keyboard, KeyboardAvoidingView, Linking, Platform, Pressable,
+  ActivityIndicator, Alert, Animated, AppState, Image, FlatList, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, Pressable,
   StyleSheet, Switch, Text, TextInput, View,
   ScrollView,
 } from 'react-native';
@@ -20,6 +20,7 @@ import { MacEkrani, MacEkraniSimge, type EkranDinleyici } from './MacEkrani';
 import { CanliAyar } from './CanliEtkinlik';
 import { canliGuncelle } from './CanliBildirim';
 import { DokunmaSesi } from './Dokunma';
+import { akisKayitVar, akisModul, akisVar } from './AkisSes';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 
@@ -37,7 +38,53 @@ import {
 
 // WhatsApp taslağı: dokununca WhatsApp o sohbette mesaj yazılı açılır; göndermeyi kullanıcı yapar
 type Baglanti = { id: string; tur: string; kisi: string; numara: string; url: string; metin: string; not?: string };
-type Mesaj = { id: string; tur: 'ben' | 'o' | 'bilgi' | 'hata' | 'medya' | 'baglanti'; metin: string; medya?: MedyaOge; zaman?: number; baglanti?: Baglanti };
+// Paşam'ın [[SECENEK]] sorusu: her soru ayrı grup, sorunun geçtiği mesajın altında düğmeler (cevap: işaretlenmiş seçim)
+type SecenekGrup = { soru: string; secenekler: string[]; cevap?: string };
+type Mesaj = { id: string; tur: 'ben' | 'o' | 'bilgi' | 'hata' | 'medya' | 'baglanti'; metin: string; medya?: MedyaOge; zaman?: number; baglanti?: Baglanti;
+  secenek?: SecenekGrup[] };
+const sadeMetin = (t: string) => t.replace(/[*_`#>]+/g, '').replace(/\s+/g, ' ').trim().toLocaleLowerCase('tr');
+// seçenek gruplarını mesajlara yerleştir: son kullanıcı mesajından sonraki Paşam balonlarından sorunun geçtiğine
+// (bulunamazsa sonuncusuna). Aynı soru o balonda zaten varsa (yeniden bağlanınca tekrar gelir) eklenmez.
+const gruplariYerlestir = (m: Mesaj[], gruplar: SecenekGrup[]): Mesaj[] => {
+  let bas = 0;
+  for (let i = m.length - 1; i >= 0; i--) if (m[i].tur === 'ben') { bas = i + 1; break; }
+  let adaylar = m.map((x, i) => i).filter((i) => i >= bas && m[i].tur === 'o');
+  if (!adaylar.length) {
+    const son = m.map((x, i) => i).filter((i) => m[i].tur === 'o').pop();
+    if (son === undefined) return m;
+    adaylar = [son];
+  }
+  const yeni = [...m];
+  let degisti = false;
+  for (const g of gruplar) {
+    const soru = sadeMetin(g.soru || '');
+    const hedef = [...adaylar].reverse().find((i) => soru && sadeMetin(yeni[i].metin).includes(soru)) ?? adaylar[adaylar.length - 1];
+    const x = yeni[hedef];
+    const ayni = (y: SecenekGrup) => sadeMetin(y.soru) === soru && y.secenekler.join('|') === g.secenekler.join('|');
+    if (adaylar.some((i) => (yeni[i].secenek ?? []).some(ayni))) continue;
+    yeni[hedef] = { ...x, secenek: [...(x.secenek ?? []), { soru: g.soru || '', secenekler: g.secenekler }] };
+    degisti = true;
+  }
+  return degisti ? yeni : m;
+};
+// cevaplanan soruları işaretle: en yeniden geriye, aynı sorunun cevaplanmamış ilk grubu; mesaj (balonun başı)
+// verilmişse önce o balon aranır (aynı soru birkaç mesajda sorulduysa doğrusu işaretlensin)
+type SecenekYanit = { soru: string; cevap: string; mesaj?: string };
+const secenekIsaretle = (m: Mesaj[], yanitlar: SecenekYanit[]): Mesaj[] => {
+  let yeni = m;
+  for (const y of yanitlar) {
+    const soru = sadeMetin(y.soru || '');
+    const bas = sadeMetin(y.mesaj || '');
+    const uygun = (i: number) => (yeni[i].secenek ?? []).findIndex((g) => sadeMetin(g.soru) === soru && !g.cevap);
+    let sec = bas ? [...yeni.keys()].reverse().find((i) => sadeMetin(yeni[i].metin).startsWith(bas) && uygun(i) >= 0) : undefined;
+    if (sec === undefined) sec = [...yeni.keys()].reverse().find((i) => uygun(i) >= 0);
+    if (sec === undefined) continue;
+    const i = sec, gi = uygun(i);
+    if (yeni === m) yeni = [...m];
+    yeni[i] = { ...yeni[i], secenek: yeni[i].secenek!.map((g, k) => (k === gi ? { ...g, cevap: y.cevap } : g)) };
+  }
+  return yeni;
+};
 // Tek sohbet var (sohbet listesi yok). Ajan = bir Claude Code oturumu; aynı oturumu sürdüren çalışmalar tek satır.
 type Ekran = 'sohbet' | 'medya' | 'ajanlar' | 'ajan' | 'notlar';
 type AjanOzet = { id: string; ad: string; klasor: string; basla?: number; bitis?: number | null; aktif: boolean; son: number; kayit: boolean;
@@ -56,10 +103,16 @@ const yeniId = () => `${Date.now()}-${sayac++}`;
 // gerekirse yeniden bağlanıp tekrar yollanır. Yazılı mesajlar uygulama kapansa da kaybolmasın diye diske yazılır.
 type GidenDurum = 'bekliyor' | 'gonderiliyor' | 'iletildi' | 'hata';
 type Giden = {
-  gid: string; tip: 'yaz' | 'ses_kaydi'; govde: Record<string, unknown>; metin: string; durum: GidenDurum;
+  gid: string; tip: 'yaz' | 'ses_kaydi' | 'ses_akis_bitti'; govde: Record<string, unknown>; metin: string; durum: GidenDurum;
   olusma: number; deneme: number; sonDeneme: number; bekleme: number; onay?: number; neden?: string;
 };
 const GIDEN_DOSYASI = new File(Paths.document, 'giden.json');
+// Sesli mesaj ayarı: "Sessizlikte otomatik gönder" (varsayılan açık). Yalnız akışlı kayıt (yerel modül) varken çalışır.
+const SES_AYAR_DOSYASI = new File(Paths.document, 'ses_ayar.json');
+const SESSIZ_ESIK = 1.0;   // sn: konuşmadan sonra bu kadar sessizlik → kendiliğinden gönder (0,9 cümle arasında kesiyordu, benzetim)
+const otoGonderOku = (): boolean => {
+  try { return SES_AYAR_DOSYASI.exists ? JSON.parse(SES_AYAR_DOSYASI.textSync()).otoGonder !== false : true; } catch { return true; }
+};
 const ONAY_SURESI = 7000;            // bu sürede onay gelmezse soket yarı ölü sayılır: yeniden bağlan, yeniden yolla
 const AZAMI_DENEME = 3;              // bu kadar yollamada onay yoksa "gönderilemedi"
 const KUYRUK_OMRU = 5 * 60 * 1000;   // bağlantı bu kadar dönmezse otomatik gönderme yerine "gönderilemedi"
@@ -159,7 +212,35 @@ class SesKuyrugu {
   private yukZaman?: ReturnType<typeof setTimeout>;
   basladi: (metinler: string[] | undefined) => void = () => {};   // bir parça çalmaya başladı
   constructor(private degisti: (c: boolean) => void) {}
-  get aktifMi() { return this.caliyor || this.okunan > 0; }
+  get aktifMi() { return this.caliyor || this.okunan > 0 || this.akisCaliyor; }
+
+  // ---- akışlı ses (servis canli_akisli_ses): PCM parçaları yerel oynatıcıya gider, ilk parça gelir gelmez çalar ----
+  private akisCaliyor = false;
+  private akisSon = 0;
+  private akisYokla?: ReturnType<typeof setInterval>;
+  akisEkle(o: any) {
+    if (!akisModul || typeof o.veri !== 'string') return;
+    akisModul.ekle(o.veri, Number(o.nesil) || 0, Number(o.sr) || 24000, !!o.son,
+      Array.isArray(o.metinler) ? o.metinler.map(String) : null);
+    this.akisSon = Date.now();
+    if (!this.akisCaliyor) { this.akisCaliyor = true; if (!this.caliyor && this.okunan === 0) this.degisti(true); }
+    if (!this.akisYokla) this.akisYokla = setInterval(() => { this.akisDurum(); }, 120);
+  }
+  private async akisDurum() {
+    try {
+      const d = await akisModul!.durum();
+      for (const m of d.basladi ?? []) this.basladi(m);   // cümlenin sesi çıkmaya başladı: yazısı açılsın
+      // yeni yollanan parça yerel kuyruğa daha girmemiş olabilir: son parçadan hemen sonra "bitti" sayma
+      if (!d.caliyor && this.akisCaliyor && Date.now() - this.akisSon > 400) {
+        this.akisDurdur();
+        if (!this.caliyor && this.okunan === 0) this.degisti(false);
+      }
+    } catch {}
+  }
+  private akisDurdur() {
+    clearInterval(this.akisYokla); this.akisYokla = undefined;
+    this.akisCaliyor = false;
+  }
   private hazirla() {
     if (this.oyuncular.length) return;
     for (let i = 0; i < 2; i++) {
@@ -227,6 +308,7 @@ class SesKuyrugu {
     this.oyuncular.forEach((o) => o.pause());
     this.caliyor = false;
     this.okunan = 0; Speech.stop();
+    if (this.akisCaliyor || this.akisYokla) { akisModul?.sustur(); this.akisDurdur(); }
     this.degisti(false);
     this.susturuldu();
   }
@@ -420,12 +502,15 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
   const [ajanlar, setAjanlar] = useState<string[]>([]);
   // Android: Paşam/ajan çalışırken süren bildirim (iOS'taki Canlı Etkinlik'in karşılığı)
   useEffect(() => { canliGuncelle(durum, ajanlar); }, [durum, ajanlar]);
-  const [secenekler, setSecenekler] = useState<string[]>([]);
+  // çok sorulu mesajda henüz gönderilmemiş seçimler: mesaj id → grup sırası → seçilen cevap
+  const [secimler, setSecimler] = useState<Record<string, Record<number, string>>>({});
+  const benimYanitlar = useRef(new Set<string>());   // bu telefonun gönderdiği seçenek cevapları (yankısı atlanır)
   // Paşam meşgulken gönderilen, serviste sırada bekleyen mesajlar (✕ ile sıradan çıkarılır)
   const [sira, setSira] = useState<{ id: string; metin: string; kaynak?: string }[]>([]);
   const [ekran, setEkran] = useState<Ekran>('sohbet');
   // açılışta ana menü (Not defteri / Paşam); notTek: not defteri menüden tek başına açık
   const [anaMenu, setAnaMenu] = useState(true);
+  const [ayarAcik, setAyarAcik] = useState(false);
   const [notTek, setNotTek] = useState(false);
   // Mac Ekranı: menüden açılır; kareler / odak bilgisi isle() → ekranDinleyici ile doğrudan bileşene gider
   const [macTek, setMacTek] = useState(false);
@@ -439,6 +524,18 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
   const [silinecek, setSilinecek] = useState<string | null>(null);
   const [yazi, setYazi] = useState('');
   const [kayitta, setKayitta] = useState(false);
+  // canlı ses adım 4: kayıt yerel modülle akar (parçalar servise gider, servis "ara_metin" ile canlı yazı yollar)
+  const [araMetin, setAraMetin] = useState('');
+  const [otoGonder, setOtoGonderD] = useState(otoGonderOku);
+  const otoGonderRef = useRef(otoGonder);
+  const setOtoGonder = (v: boolean) => {
+    otoGonderRef.current = v; setOtoGonderD(v);
+    try { SES_AYAR_DOSYASI.write(JSON.stringify({ otoGonder: v })); } catch {}
+  };
+  const servisAkisKayit = useRef(false);   // servis "servis_yetenek" ile akis_kayit:true dediyse parçalar yollanır
+  // akis: süren akışlı kayıt (id, yollanan parça sayısı, bozuk: bir parça yollanamadı → bitişte m4a gider)
+  const akisKayit = useRef<{ id: string; sira: number; bozuk: boolean } | null>(null);
+  const akisYedek = useRef(new Map<string, string>());   // gid → m4a yolu (servis "eksik" derse bu gider)
   const [ekler, setEkler] = useState<Ek[]>([]);
   const [kota, setKota] = useState<{ haftalik: number; sifirlanma?: number } | null>(null);
   const [sessiz, setSessiz] = useState(false);   // sessiz kip: Paşam telefonda konuşmaz, yalnız yazar
@@ -538,12 +635,12 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
   const ses = useRef(new SesKuyrugu(setSesCaliyor)).current;
   // servis seçenekleri metin biter bitmez (ses sürerken) yollar; senkron yazıda düğmeler yazının
   // tamamı ekranda açılınca görünsün (sesin bitmesi beklenmez)
-  const bekleyenSecenek = useRef<string[] | null>(null);
+  const bekleyenSecenek = useRef<SecenekGrup[] | null>(null);
   const secenekKontrol = useCallback(() => {
     const b = bekleyenSecenek.current;
     if (!b) return;
     const acik = [...bekleyenler.current, cevap.current].every((h) => !h.son.slice(Math.max(h.goster, h.ofset)).trim());
-    if (acik) { bekleyenSecenek.current = null; setSecenekler(b); }
+    if (acik) { bekleyenSecenek.current = null; setMesajlar((m) => gruplariYerlestir(m, b)); }
   }, []);
   const yaziAc = useCallback((h: Tutucu) => {
     const parca = h.son.slice(h.ofset, Math.max(h.goster, h.ofset)).trim();
@@ -610,13 +707,17 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
       case 'faz': setFaz({ faz: String(o.faz ?? 'bekliyor'), metin: String(o.metin ?? '') }); break;
       case 'kota': setKota({ haftalik: o.haftalik, sifirlanma: o.sifirlanma }); break;
       case 'sessiz': setSessiz(!!o.acik); break;
+      case 'servis_yetenek': servisAkisKayit.current = !!o.akis_kayit; break;
+      case 'ara_metin':
+        if (akisKayit.current && o.akis === akisKayit.current.id) setAraMetin(String(o.metin ?? ''));
+        break;
       case 'carplay_ozet': setCarplayOzet(!!o.acik); break;
       case 'kullanici':
-        setSecenekler([]); bekleyenSecenek.current = null;
         // yeni tur başladı (ör. sıradaki mesaj): önceki cevabın telefonda hâlâ çalan sesi sussun
         if (ses.aktifMi) ses.sustur();
         setSesKapali(false);   // yeni turun sesi yeniden çalabilir
-        hepsiniAc();
+        hepsiniAc();   // bekleyen seçenekler de önceki cevaba yerleşir (cevaplanmamış soru düğmeleriyle kalır)
+        bekleyenSecenek.current = null;
         {
           // telefondan giden mesaj: aynı kimlikli balon zaten varsa (onay önce geldi) yinelenmez
           const gid = typeof o.gid === 'string' && o.gid ? o.gid : null;
@@ -638,8 +739,27 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
           // tur hemen başladı: balon sohbete geçer ('kullanici' gelince yinelenmez)
           setMesajlar((m) => (m.some((y) => y.id === gid) ? m : [...m, { id: gid, tur: 'ben', metin: x.metin, zaman: x.olusma }]));
           setGiden((l) => l.filter((y) => y.gid !== gid));
-        } else if (x.tip === 'ses_kaydi') {
+        } else if (x.tip === 'ses_akis_bitti' && o.sonuc === 'eksik') {
+          // akış parçası kaybolmuş (bağlantı koptu / servis yeniden başladı): aynı kayıt m4a olarak eski yoldan gider
+          const uri = akisYedek.current.get(gid);
+          akisYedek.current.delete(gid);
+          (async () => {
+            try {
+              if (!uri) throw new Error('yedek yok');
+              const f = new File(uri);
+              const veri = await f.base64();
+              try { f.delete(); } catch {}
+              setGiden((l) => l.map((y) => (y.gid === gid ? { ...y, tip: 'ses_kaydi', govde: { veri, bicim: 'm4a', kaynak: 'telefon' },
+                durum: 'bekliyor', deneme: 0, bekleme: ONAY_SURESI + Math.min(40000, veri.length / 50) } : y)));
+              gidenYolla();
+            } catch {
+              setGiden((l) => l.map((y) => (y.gid === gid ? { ...y, durum: 'hata', neden: 'ses kaydı eksik gitti' } : y)));
+            }
+          })();
+        } else if (x.tip === 'ses_kaydi' || x.tip === 'ses_akis_bitti') {
           setGiden((l) => l.filter((y) => y.gid !== gid));   // yazıya çevrilince 'kullanici' / sıra balonu olarak gelir
+          const uri = akisYedek.current.get(gid);
+          if (uri) { akisYedek.current.delete(gid); try { new File(uri).delete(); } catch {} }
         } else {
           // sıraya girdi: 'sira' listesi gelince onun soluk balonu gösterir
           setGiden((l) => l.map((y) => (y.gid === gid ? { ...y, durum: 'iletildi', onay: Date.now() } : y)));
@@ -688,7 +808,9 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
       case 'hata': setMesajlar((m) => [...m, { id: yeniId(), tur: 'hata', metin: o.metin ?? '' }]); break;
       case 'gecmis':
         setMesajlar((o.mesajlar ?? []).map((x: any) => ({ id: yeniId(), tur: x.tur, metin: x.metin, medya: x.medya, baglanti: x.baglanti,
-          zaman: x.zaman ? x.zaman * 1000 : undefined })));
+          zaman: x.zaman ? x.zaman * 1000 : undefined,
+          secenek: Array.isArray(x.secenekler) && x.secenekler.length ? x.secenekler : undefined })));
+        setSecimler({});
         // başka sohbete geçildi: önceki sohbetin yarım cevabı yeni sohbete düşmesin
         bekleyenler.current = []; cevap.current = yeniTutucu();
         // arka planda sürüp öne alınan sohbet: akış, zaten listede olan kısmın sonrasından devam eder
@@ -696,9 +818,22 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         break;
       case 'ajanlar': setAjanlar(o.adlar ?? []); break;
       case 'secenekler': {
+        // gruplar: her soru ayrı (yeni servis); yoksa tek grup. Boş liste eski uygulamalar içindir: burada düğmeler
+        // mesajın altında kalır, yeni tur başlasa da cevaplanmamış soru kaybolmaz.
         const l: string[] = Array.isArray(o.secenekler) ? o.secenekler : [];
-        if (!l.length) { bekleyenSecenek.current = null; setSecenekler([]); break; }
-        bekleyenSecenek.current = l; secenekKontrol();   // yazı hâlâ açılıyorsa (senkron) açılınca görünür
+        const gr: SecenekGrup[] = Array.isArray(o.gruplar)
+          ? o.gruplar.filter((g: any) => Array.isArray(g?.secenekler) && g.secenekler.length)
+            .map((g: any) => ({ soru: String(g.soru ?? ''), secenekler: g.secenekler.map(String) }))
+          : l.length ? [{ soru: '', secenekler: l }] : [];
+        if (!gr.length) break;
+        bekleyenSecenek.current = gr; secenekKontrol();   // yazı hâlâ açılıyorsa (senkron) açılınca görünür
+        break;
+      }
+      case 'secenek_cevap': {
+        // başka cihazdan (Mac / öbür telefon) cevaplandı: düğmeler işaretlensin (bu telefonunki zaten işaretli)
+        if (o.kimlik && benimYanitlar.current.has(String(o.kimlik))) break;
+        const y: SecenekYanit[] = Array.isArray(o.yanitlar) ? o.yanitlar : [];
+        if (y.length) setMesajlar((m) => secenekIsaretle(m, y));
         break;
       }
       case 'sira': {
@@ -714,6 +849,11 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         if (sesKapaliRef.current) break;   // kullanıcı bu mesajın sesini durdurdu: yolda kalan parça çalmasın
         if (videoDurumu.engelli() && !okunanRef.current) { ses.bittiBildir(); break; }   // video izlenirken otomatik ses yok
         if (o.veri) ses.ekle(o.veri, o.bicim, o.metinler, o.sure);
+        break;
+      case 'ses_parca':   // akışlı ses (yalnız akis yeteneği bildiren sürümlere gelir)
+        if (sesKapaliRef.current) break;
+        if (videoDurumu.engelli() && !okunanRef.current) { if (o.son) ses.bittiBildir(); break; }
+        ses.akisEkle(o);
         break;
       case 'konus':
         if (sesKapaliRef.current || (videoDurumu.engelli() && !okunanRef.current)) { ses.bittiBildir(); break; }
@@ -732,7 +872,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         setAjanAktif(!!o.aktif);
         break;
     }
-  }, [ses, yaziAc, hepsiniAc, secenekKontrol, setSesKapali, setGiden]);
+  }, [ses, yaziAc, hepsiniAc, secenekKontrol, setSesKapali, setGiden, gidenYolla]);
 
   // bağlantı + otomatik yeniden bağlanma
   useEffect(() => {
@@ -749,7 +889,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
       w.onopen = () => {
         sonAlinan.current = Date.now(); pingZamani.current = 0;
         w.send(JSON.stringify({ tip: 'uygulama_durumu', onde: AppState.currentState === 'active' }));
-        w.send(JSON.stringify({ tip: 'yetenek', wav: true, iphone_sesi: true }));   // sesi iPhone'un kendisi okusun
+        w.send(JSON.stringify({ tip: 'yetenek', wav: true, iphone_sesi: true, akis: akisVar }));   // sesi iPhone'un kendisi okusun
         pushTokenAl().then((t) => { if (t && w.readyState === WebSocket.OPEN) w.send(JSON.stringify({ tip: 'push_kayit', token: t })); });
         w.send(JSON.stringify({ tip: 'notlar' }));
         gidenYolla();   // kopukken yazılan / onayı gelmeyen mesajlar
@@ -854,6 +994,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
     setGiden((l) => [...l, x]);
     gidenYolla();
     if (Date.now() - sonAlinan.current > 15000) ping();   // uzun süredir ses yoksa bağlantıyı da yokla
+    return x.gid;
   };
   const tekrarDene = (gid: string) => {
     Haptics.selectionAsync();
@@ -925,8 +1066,21 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
       Keyboard.dismiss();
       ses.sustur();
       await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: true, shouldPlayInBackground: false });
-      await kaydedici.prepareToRecordAsync();
-      kaydedici.record();
+      // önce akışlı kayıt (yerel modül): açılamazsa eski expo-audio m4a kaydı
+      akisKayit.current = null;
+      setAraMetin('');
+      if (akisKayitVar) {
+        try {
+          if (await akisModul!.kayitBasla!(SESSIZ_ESIK)) {
+            const acik = ws.current?.readyState === WebSocket.OPEN;
+            akisKayit.current = { id: `k${yeniId()}`, sira: 0, bozuk: !(servisAkisKayit.current && acik) };
+          }
+        } catch { akisKayit.current = null; }
+      }
+      if (!akisKayit.current) {
+        await kaydedici.prepareToRecordAsync();
+        kaydedici.record();
+      }
       kayitAsama.current = 'kayitta';
       setKayitta(true); setKayitSure(0);
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -936,10 +1090,51 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
       Alert.alert('Kayıt başlamadı', String(e?.message ?? e));
     }
   };
+  // akışlı kayıt parçasını servise yolla; yollanamazsa akış bozuk sayılır (bitişte m4a dosyası gider)
+  const akisParcaYolla = (parcalar: string[]) => {
+    const a = akisKayit.current;
+    if (!a || a.bozuk) return;
+    const w = ws.current;
+    for (const veri of parcalar) {
+      if (!w || w.readyState !== WebSocket.OPEN) { a.bozuk = true; return; }
+      try { w.send(JSON.stringify({ tip: 'ses_akis', akis: a.id, sira: a.sira, veri })); a.sira += 1; }
+      catch { a.bozuk = true; return; }
+    }
+  };
   const kayitDurdur = async (gonderilsin: boolean) => {
     if (kayitAsama.current !== 'kayitta') return;
     kayitAsama.current = 'hazirlaniyor';
     setKayitta(false); seviye.current = 0;
+    const a = akisKayit.current;
+    if (a) {
+      // akışlı kayıt: kalan parça + yedek m4a
+      let uri = '';
+      try { const b = await akisModul!.kayitBitir!(); uri = b.uri; if (gonderilsin) akisParcaYolla(b.parcalar); } catch { a.bozuk = true; }
+      akisKayit.current = null;
+      await setAudioModeAsync(SES_AYARI).catch(() => {});
+      kayitAsama.current = 'bos';
+      Haptics.impactAsync(gonderilsin ? Haptics.ImpactFeedbackStyle.Light : Haptics.ImpactFeedbackStyle.Rigid);
+      if (!gonderilsin) {
+        if (!a.bozuk && ws.current?.readyState === WebSocket.OPEN) ws.current.send(JSON.stringify({ tip: 'ses_akis_iptal', akis: a.id }));
+        if (uri) try { new File(uri).delete(); } catch {}
+        setAraMetin('');
+        return;
+      }
+      if (!a.bozuk && a.sira > 0) {
+        const gid = gidenEkle('ses_akis_bitti', { akis: a.id, adet: a.sira, kaynak: 'telefon' }, '🎤 Sesli mesaj');
+        if (uri) akisYedek.current.set(gid, uri);
+        return;
+      }
+      // akış hiç olmadı ya da koptu: eski yol, bütün kayıt tek m4a
+      if (!uri) return;
+      try {
+        const f = new File(uri);
+        const veri = await f.base64();
+        gidenEkle('ses_kaydi', { veri, bicim: 'm4a', kaynak: 'telefon' }, '🎤 Sesli mesaj', ONAY_SURESI + Math.min(40000, veri.length / 50));
+        try { f.delete(); } catch {}
+      } catch {}
+      return;
+    }
     try { await kaydedici.stop(); } catch {}
     // kayıttan sonra ses hoparlörden (ahizeden değil) çalsın; sessiz anahtarına yine uysun
     await setAudioModeAsync(SES_AYARI).catch(() => {});
@@ -973,15 +1168,30 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
   }, []);
 
   // kayıt sürerken: ses seviyesi kafaya (ağız/gözler seninle oynar), süre sayacı
+  // akışlı kayıtta: yerel modülü 100 ms'de bir yokla, parçaları servise yolla; susunca (ayar açıksa) kendiliğinden gönder
+  const kayitDurdurRef = useRef(kayitDurdur);
+  kayitDurdurRef.current = kayitDurdur;
   useEffect(() => {
     if (!kayitta) return;
     const bas = Date.now();
+    let yokluyor = false;
     const z = setInterval(() => {
+      setKayitSure(Math.floor((Date.now() - bas) / 1000));
+      if (akisKayit.current) {
+        if (yokluyor) return;
+        yokluyor = true;
+        akisModul!.kayitAl!().then((d) => {
+          if (!akisKayit.current) return;
+          seviye.current = d.seviye;
+          akisParcaYolla(d.parcalar);
+          if (d.bitsin && otoGonderRef.current) kayitDurdurRef.current(true);
+        }).catch(() => {}).finally(() => { yokluyor = false; });
+        return;
+      }
       try {
         const db = kaydedici.getStatus().metering ?? -160;
         seviye.current = Math.max(0, Math.min(1, (db + 50) / 45));
       } catch {}
-      setKayitSure(Math.floor((Date.now() - bas) / 1000));
     }, 80);
     return () => clearInterval(z);
   }, [kayitta, kaydedici]);
@@ -1079,6 +1289,80 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
     gonder({ tip: 'sesli_oku', metin: item.metin, id: item.id });
   };
 
+  // ---- seçenekli sorular (Claude Code masaüstündeki gibi): her soru ayrı grup; tek soruda dokununca gider,
+  // çok soruda her grup için seçilir, hepsi seçilince cevaplar soru → cevap biçiminde tek mesajla birlikte gider
+  const secenekGonder = (item: Mesaj, yanitlar: { gi: number; cevap: string }[]) => {
+    const gruplar = item.secenek ?? [];
+    const sonBen = mesajlar.map((x) => x.tur).lastIndexOf('ben');
+    const guncel = mesajlar.findIndex((x) => x.id === item.id) > sonBen;   // en son cevap (araya kullanıcı mesajı girmedi)
+    const kisa = (t: string) => (t.length > 90 ? `${t.slice(0, 88)}…` : t);
+    const metin = gruplar.length === 1 && guncel
+      ? yanitlar[0].cevap
+      : (yanitlar.length > 1 ? 'Sorularına cevaplarım:\n' : '') + yanitlar.map((y) => {
+        const soru = gruplar[y.gi]?.soru;
+        return `${yanitlar.length > 1 ? '• ' : ''}${soru ? `"${kisa(soru)}" → ` : ''}${y.cevap}`;
+      }).join('\n');
+    const kimlik = yeniId();
+    benimYanitlar.current.add(kimlik);
+    const bas = item.metin.slice(0, 80);
+    Haptics.selectionAsync();
+    ses.sustur();
+    setMesajlar((m) => m.map((x) => (x.id === item.id
+      ? { ...x, secenek: x.secenek?.map((g, k) => { const y = yanitlar.find((z) => z.gi === k); return y ? { ...g, cevap: y.cevap } : g; }) } : x)));
+    setSecimler((l) => { const { [item.id]: _, ...kalan } = l; return kalan; });
+    // giden kuyruğundan: bağlantı o an kopuksa da onay gelene kadar yeniden yollanır
+    gidenEkle('yaz', { metin, kaynak: 'telefon', secenek_kimlik: kimlik,
+      secenek_yanit: yanitlar.map((y) => ({ soru: gruplar[y.gi]?.soru ?? '', cevap: y.cevap, mesaj: bas })) }, metin);
+  };
+  const secenekSec = (item: Mesaj, gi: number, cevap: string) => {
+    const gruplar = item.secenek ?? [];
+    const acik = gruplar.map((g, k) => k).filter((k) => !gruplar[k].cevap);
+    if (acik.length <= 1) { secenekGonder(item, [{ gi, cevap }]); return; }
+    Haptics.selectionAsync();
+    const sec = { ...(secimler[item.id] ?? {}), [gi]: cevap };
+    if (acik.every((k) => sec[k] !== undefined)) { secenekGonder(item, acik.map((k) => ({ gi: k, cevap: sec[k] }))); return; }
+    setSecimler((l) => ({ ...l, [item.id]: sec }));
+  };
+  const secenekGruplari = (item: Mesaj) => {
+    const gruplar = item.secenek ?? [];
+    if (!gruplar.length) return null;
+    const sec = secimler[item.id] ?? {};
+    const coklu = gruplar.length > 1;
+    const acik = gruplar.map((g, k) => k).filter((k) => !gruplar[k].cevap);
+    const secilen = acik.filter((k) => sec[k] !== undefined);
+    return (
+      <View style={s.secenekKutu}>
+        {gruplar.map((g, gi) => (
+          <View key={gi} style={{ gap: 6 }}>
+            {coklu && !!g.soru && (
+              <Text style={[s.secenekSoru, g.cevap ? { color: '#6b6b70' } : null]} numberOfLines={2}>
+                {g.cevap || sec[gi] !== undefined ? '✓ ' : `${gi + 1}. `}{g.soru}
+              </Text>
+            )}
+            <View style={s.secenekSatir}>
+              {g.secenekler.map((x) => {
+                const cevapli = !!g.cevap, bu = g.cevap === x || (!cevapli && sec[gi] === x);
+                return (
+                  <Pressable key={x} disabled={cevapli} accessibilityLabel={x} accessibilityState={{ selected: bu, disabled: cevapli }}
+                    style={({ pressed }) => [s.secenek, bu && s.secenekSecili, cevapli && !bu && s.secenekSonuk, pressed && { opacity: 0.6 }]}
+                    onPress={() => secenekSec(item, gi, x)}>
+                    <Text style={[s.secenekYazi, cevapli && !bu && { color: '#8a8a90' }]}>{bu ? '✓ ' : ''}{x}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        ))}
+        {coklu && secilen.length > 0 && secilen.length < acik.length && (
+          <Pressable style={({ pressed }) => [s.secenekGonder, pressed && { opacity: 0.6 }]} accessibilityLabel="Seçilenleri gönder"
+            onPress={() => secenekGonder(item, secilen.map((k) => ({ gi: k, cevap: sec[k] })))}>
+            <Text style={s.secenekGonderYazi}>Seçilenleri gönder ({secilen.length}/{acik.length})</Text>
+          </Pressable>
+        )}
+      </View>
+    );
+  };
+
   const balon = ({ item }: { item: Mesaj }) => {
     const saat = saatYazi(item.zaman);
     if (item.tur === 'ben')
@@ -1095,6 +1379,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
           <View style={{ flexShrink: 1 }}>
             <Daktilo id={item.id} metin={item.metin} style={[s.balon, s.oBalon]} menu />
             <LinkKarti metin={item.metin} ws={adres} />
+            {secenekGruplari(item)}
             {!!saat && <Text style={s.saat}>{saat}</Text>}
           </View>
           <View>
@@ -1248,11 +1533,11 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         </Pressable>
         <Pressable style={({ pressed }) => [s.menuDugme, pressed && { opacity: 0.7 }]} onPress={pasamAc}
           accessibilityLabel="Paşam">
-          <View pointerEvents="none"><Kafa durum={durum} seviye={seviye} caliyor={sesCaliyor} boy={104} /></View>
+          <View pointerEvents="none"><Kafa durum={durum} seviye={seviye} caliyor={sesCaliyor} boy={84} /></View>
           <Text style={s.menuYazi}>Paşam</Text>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <View style={[s.nokta, { backgroundColor: DURUM_RENGI[durum] ?? '#888' }]} />
-            <Text style={s.menuAlt}>{DURUM_YAZISI[durum] ?? durum}</Text>
+            <Text style={s.menuAlt} numberOfLines={1}>{DURUM_YAZISI[durum] ?? durum}{ajanlar.length > 0 ? ` · ${ajanlar.length} ajan çalışıyor` : ''}</Text>
           </View>
         </Pressable>
         <Pressable style={({ pressed }) => [s.menuDugme, pressed && { opacity: 0.7 }]} onPress={macEkraniAc}
@@ -1261,19 +1546,44 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
           <Text style={s.menuYazi}>Mac Ekranı</Text>
           <Text style={s.menuAlt}>Mac'i telefondan yönet</Text>
         </Pressable>
-        <CanliAyar />
-        {Platform.OS === 'ios' && carplayOzet !== null ? (
-          <View style={s.ayarKutu}>
-            <View style={{ flex: 1 }}>
-              <Text style={s.ayarBaslik}>CarPlay'de günün özeti</Text>
-              <Text style={s.ayarAlt}>Arabaya binince Paşam özeti geçmeyi önce sorar (günde en çok 3, saatte 1)</Text>
-            </View>
-            <Switch value={carplayOzet} accessibilityLabel="CarPlay'de günün özeti" onValueChange={(v) => {
-              setCarplayOzet(v);
-              if (ws.current?.readyState === WebSocket.OPEN) ws.current.send(JSON.stringify({ tip: 'carplay_ozet', acik: v }));
-            }} />
+        <Pressable style={({ pressed }) => [s.ayarSatir, pressed && { opacity: 0.7 }]} onPress={() => setAyarAcik(true)}
+          accessibilityLabel="Ayarlar">
+          <Ikon ad="disli" boyut={18} renk="#aaa" />
+          <Text style={s.ayarSatirYazi}>Ayarlar</Text>
+          <Ikon ad="sag" boyut={14} renk="#666" />
+        </Pressable>
+      <Modal visible={ayarAcik} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setAyarAcik(false)}>
+        <View style={s.ayarSayfa}>
+          <View style={s.ayarUst}>
+            <Text style={s.ad}>Ayarlar</Text>
+            <Pressable onPress={() => setAyarAcik(false)} hitSlop={12} accessibilityLabel="Ayarları kapat"><Ikon ad="kapat" boyut={22} renk="#aaa" /></Pressable>
           </View>
-        ) : null}
+          <ScrollView contentContainerStyle={{ gap: 20 }}>
+            <CanliAyar />
+            {akisKayitVar ? (
+              <View style={s.ayarKutu}>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.ayarBaslik}>Sessizlikte otomatik gönder</Text>
+                  <Text style={s.ayarAlt}>Sesli mesajda sustuğunda (~1 sn) Paşam kendiliğinden gönderir; onay düğmesi yine çalışır</Text>
+                </View>
+                <Switch value={otoGonder} accessibilityLabel="Sessizlikte otomatik gönder" onValueChange={setOtoGonder} />
+              </View>
+            ) : null}
+            {Platform.OS === 'ios' && carplayOzet !== null ? (
+              <View style={s.ayarKutu}>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.ayarBaslik}>CarPlay'de günün özeti</Text>
+                  <Text style={s.ayarAlt}>Arabaya binince Paşam özeti geçmeyi önce sorar (günde en çok 3, saatte 1)</Text>
+                </View>
+                <Switch value={carplayOzet} accessibilityLabel="CarPlay'de günün özeti" onValueChange={(v) => {
+                  setCarplayOzet(v);
+                  if (ws.current?.readyState === WebSocket.OPEN) ws.current.send(JSON.stringify({ tip: 'carplay_ozet', acik: v }));
+                }} />
+              </View>
+            ) : null}
+          </ScrollView>
+        </View>
+      </Modal>
       </View>
     );
 
@@ -1429,7 +1739,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
               data={tersMesajlar}
               keyExtractor={(x) => x.id}
               renderItem={balon}
-              extraData={`${okunanId}|${canliId}|${bekleyenId}`}
+              extraData={`${okunanId}|${canliId}|${bekleyenId}|${JSON.stringify(secimler)}`}
               contentContainerStyle={{ padding: 12, gap: 8 }}
               // ters listede başlık en altta: sırada bekleyen mesajlar son mesajın altında soluk balon olarak
               ListHeaderComponent={sira.length || giden.length ? (
@@ -1503,7 +1813,9 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
           {kayitta && (
             <View style={s.dinlemeYazi} pointerEvents="none">
               <Text style={s.dinlemeBaslik}>Dinliyorum patron…</Text>
-              <Text style={s.dinlemeAlt}>{Math.floor(kayitSure / 60)}:{String(kayitSure % 60).padStart(2, '0')} · bitince onay düğmesine bas</Text>
+              {!!araMetin && <Text style={s.dinlemeCanli} numberOfLines={4} ellipsizeMode="head">{araMetin}</Text>}
+              <Text style={s.dinlemeAlt}>{Math.floor(kayitSure / 60)}:{String(kayitSure % 60).padStart(2, '0')} · {akisKayit.current && otoGonder
+                ? 'susunca kendiliğimden gönderirim' : 'bitince onay düğmesine bas'}</Text>
             </View>
           )}
         </View>
@@ -1531,17 +1843,6 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
             </View>
           ))}
         </View>
-      )}
-      {secenekler.length > 0 && !kayitta && (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
-          style={s.secenekSerit} contentContainerStyle={{ gap: 8, paddingHorizontal: 10 }}>
-          {secenekler.map((sec) => (
-            <Pressable key={sec} style={({ pressed }) => [s.secenek, pressed && { opacity: 0.6 }]}
-              onPress={() => { Haptics.selectionAsync(); ses.sustur(); setSecenekler([]); gonder({ tip: 'yaz', metin: sec, kaynak: 'telefon' }); }}>
-              <Text style={s.secenekYazi}>{sec}</Text>
-            </Pressable>
-          ))}
-        </ScrollView>
       )}
       <View style={s.alt}>
         {kayitta ? (
@@ -1678,7 +1979,13 @@ const s = StyleSheet.create({
   geri: { color: '#aaa', fontSize: 32, fontWeight: '300', lineHeight: 34 },
   ajanArac: { color: '#a3a3a3', fontSize: 12.5, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace', paddingHorizontal: 6 },
   ajanSonuc: { color: 'rgba(255,255,255,0.35)', fontSize: 12, paddingHorizontal: 18 },
-  secenekSerit: { flexGrow: 0, paddingVertical: 8 },
+  secenekKutu: { gap: 10, marginTop: 8, marginLeft: 2 },
+  secenekSatir: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  secenekSoru: { color: '#b8b8be', fontSize: 13, fontWeight: '600' },
+  secenekSecili: { backgroundColor: '#22c55e', borderColor: 'rgba(255,255,255,0.55)' },
+  secenekSonuk: { backgroundColor: 'rgba(255,255,255,0.04)', borderColor: 'rgba(255,255,255,0.12)' },
+  secenekGonder: { alignSelf: 'flex-start', paddingHorizontal: 14, paddingVertical: 7, borderRadius: 16, borderWidth: 1, borderColor: 'rgba(59,130,246,0.8)' },
+  secenekGonderYazi: { color: '#93c5fd', fontSize: 14, fontWeight: '600' },
   secenek: { paddingHorizontal: 16, paddingVertical: 9, borderRadius: 20, backgroundColor: 'rgba(59,130,246,0.45)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.35)' },
   secenekYazi: { color: '#fff', fontSize: 15, fontWeight: '600' },
   // yazma şeridi sohbet alanıyla aynı zeminde (kok rengi); yazı kutusu kenarlıklı, yuvarlak köşeli
@@ -1686,13 +1993,18 @@ const s = StyleSheet.create({
   girdi: { flex: 1, color: '#fff', fontSize: 16, maxHeight: 120, minHeight: 46, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12,
     backgroundColor: '#1c1c20', borderRadius: 23, borderWidth: 1, borderColor: '#3a3a42' },
   menu: { flex: 1, padding: 20, gap: 20, justifyContent: 'center' },
-  menuDugme: { flex: 1, maxHeight: 320, borderRadius: 24, backgroundColor: 'rgba(255,255,255,0.07)', borderWidth: 1,
+  menuDugme: { flex: 1, maxHeight: 320, overflow: 'hidden', paddingVertical: 8, borderRadius: 24, backgroundColor: 'rgba(255,255,255,0.07)', borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.10)', alignItems: 'center', justifyContent: 'center', gap: 10 },
   menuYazi: { color: '#fff', fontSize: 24, fontWeight: '700' },
   menuAlt: { color: '#888', fontSize: 14 },
   ayarKutu: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18, paddingVertical: 12, borderRadius: 18,
     backgroundColor: 'rgba(255,255,255,0.05)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
   ayarBaslik: { color: '#fff', fontSize: 16, fontWeight: '600' },
+  ayarSatir: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, height: 44, borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.05)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
+  ayarSatirYazi: { flex: 1, color: '#ddd', fontSize: 15, fontWeight: '600' },
+  ayarSayfa: { flex: 1, backgroundColor: '#0b0b0d', padding: 20, gap: 16 },
+  ayarUst: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   ayarAlt: { color: '#888', fontSize: 12, marginTop: 2 },
   yuvarlak: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
   durdurKucuk: { width: 34, height: 34, borderRadius: 17, marginBottom: 6, alignItems: 'center', justifyContent: 'center',
@@ -1722,6 +2034,7 @@ const s = StyleSheet.create({
   dinlemeYazi: { position: 'absolute', left: 0, right: 0, bottom: 28, alignItems: 'center' },
   dinlemeBaslik: { color: '#40d9ff', fontSize: 20, fontWeight: '700' },
   dinlemeAlt: { color: '#8a8a90', fontSize: 13, marginTop: 4 },
+  dinlemeCanli: { color: '#f2f2f5', fontSize: 17, lineHeight: 23, textAlign: 'center', marginTop: 8, marginHorizontal: 24 },
   kayitCubuk: { flex: 1, height: 46, borderRadius: 23, backgroundColor: 'rgba(64,217,255,0.12)', flexDirection: 'row',
     alignItems: 'center', justifyContent: 'center', gap: 8 },
   kayitNokta: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#ef4444' },

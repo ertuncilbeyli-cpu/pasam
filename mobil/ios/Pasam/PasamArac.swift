@@ -322,7 +322,7 @@ final class PasamArac: NSObject {
     let sessiz = !konusma && (db < taban + 5 || db < tepe - 20)
     sessizSure = sessiz ? sessizSure + 0.1 : 0
     let konusmasiz = simdi.timeIntervalSince(sonKonusma)
-    if sessizSure >= 1.4 || konusmasiz >= 3 || gecen > 45 {
+    if sessizSure >= 1.0 || konusmasiz >= 3 || gecen > 45 {   // 1,4 → 1,0 (canlı ses adım 4, benzetimle)
       NSLog("[PasamArac] kayit bitti sessiz=\(sessizSure) konusmasiz=\(konusmasiz) gecen=\(gecen) taban=\(taban) tepe=\(tepe)")
       kayitBitir()
     }
