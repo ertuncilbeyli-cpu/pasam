@@ -3,7 +3,7 @@
 // <KatmanKok /> uygulamanın kökünde bir kez durur.
 import { useEffect, useRef, useState } from 'react';
 import { Animated, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { T } from './tema';
+import { T, BASLIK_YAZI } from './tema';
 
 type Buton = { text?: string; onPress?: (t?: string) => void; style?: 'default' | 'cancel' | 'destructive' };
 type MenuSecenek = {
@@ -180,7 +180,7 @@ const s = StyleSheet.create({
   sayfa: { backgroundColor: T.zemin, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 14, paddingBottom: 30, paddingTop: 8,
     gap: 8, borderTopWidth: 1, borderColor: T.kenar },
   tutamac: { alignSelf: 'center', width: 38, height: 4, borderRadius: 2, backgroundColor: T.kenarKoyu, marginBottom: 6 },
-  baslik: { color: T.metin, fontSize: 16, fontWeight: '700', textAlign: 'center', paddingHorizontal: 8 },
+  baslik: { color: T.metin, fontSize: 16, ...BASLIK_YAZI, fontWeight: '700', textAlign: 'center', paddingHorizontal: 8 },
   mesaj: { color: T.metin2, fontSize: 13, textAlign: 'center', paddingHorizontal: 8 },
   satir: { backgroundColor: T.yuzey, borderRadius: 16, borderWidth: 1, borderColor: T.kenar, paddingVertical: 15, alignItems: 'center', marginBottom: 8 },
   satirYikici: { backgroundColor: T.hataDolgu, borderColor: 'rgba(220,38,38,0.3)' },
@@ -190,7 +190,7 @@ const s = StyleSheet.create({
   // ortadaki uyarı / istem kartı
   kutu: { backgroundColor: T.zemin, marginHorizontal: 28, borderRadius: 24, padding: 20, gap: 10, borderWidth: 1, borderColor: T.kenar,
     shadowColor: T.golge, shadowOpacity: 0.25, shadowRadius: 24, shadowOffset: { width: 0, height: 8 }, elevation: 8 },
-  kutuBaslik: { color: T.metin, fontSize: 18, fontWeight: '700', textAlign: 'center' },
+  kutuBaslik: { color: T.metin, fontSize: 18, ...BASLIK_YAZI, fontWeight: '700', textAlign: 'center' },
   kutuMesaj: { color: T.metin2, fontSize: 14, lineHeight: 20, textAlign: 'center' },
   girdi: { color: T.metin, backgroundColor: T.yuzey, borderWidth: 1, borderColor: T.kenarKoyu, borderRadius: 14, paddingHorizontal: 14,
     paddingVertical: 11, fontSize: 16, marginTop: 2 },
@@ -199,5 +199,5 @@ const s = StyleSheet.create({
   butonAna: { backgroundColor: T.vurgu },
   butonIptal: { backgroundColor: T.yuzey, borderWidth: 1, borderColor: T.kenarKoyu },
   butonYikici: { backgroundColor: T.hataDolgu, borderWidth: 1, borderColor: 'rgba(220,38,38,0.3)' },
-  butonYazi: { fontSize: 16, fontWeight: '700' },
+  butonYazi: { fontSize: 16, ...BASLIK_YAZI, fontWeight: '700' },
 });

@@ -13,7 +13,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder, type AudioMode } from 'expo-audio';
 import { MedyaBalon, medyaAdresi, type MedyaOge } from './Medya';
-import { T, golgeStil } from './tema';
+import { T, golgeStil, BASLIK_YAZI } from './tema';
 import { Alert } from './Katman';
 
 export type NotDurum = 'bekliyor' | 'yapiliyor' | 'yapildi';
@@ -402,12 +402,12 @@ const st = StyleSheet.create({
   bolum: { color: T.metin2, fontSize: 13, fontWeight: '600', marginTop: 4 },
   bos: { color: T.metin3, fontSize: 15, textAlign: 'center', marginTop: 40, marginHorizontal: 24, lineHeight: 21 },
   yeniBaslik: { padding: 13, borderRadius: 12, borderWidth: 1, borderColor: 'rgba(243,99,24,0.45)', backgroundColor: T.vurguAcik, alignItems: 'center' },
-  yeniBaslikYazi: { color: T.vurguMetin, fontSize: 15, fontWeight: '700' },
+  yeniBaslikYazi: { color: T.vurguMetin, fontSize: 15, ...BASLIK_YAZI, fontWeight: '700' },
   satir: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 12, backgroundColor: T.yuzey, borderWidth: 1, borderColor: T.kenar, ...golgeStil },
   satirAd: { color: T.metin, fontSize: 15, fontWeight: '600' },
   satirAlt: { color: T.metin3, fontSize: 12, marginTop: 2 },
   sayac: { minWidth: 22, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 10, alignItems: 'center' },
-  sayacYazi: { fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  sayacYazi: { fontSize: 12, ...BASLIK_YAZI, fontWeight: '700', fontVariant: ['tabular-nums'] },
   ok: { color: T.metin3, fontSize: 22, fontWeight: '300' },
   ust: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 10,
     borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: T.kenar },
@@ -422,7 +422,7 @@ const st = StyleSheet.create({
   altSatir: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 6, paddingHorizontal: 2, paddingBottom: 2 },
   etiket: { flexDirection: 'row', alignItems: 'center', gap: 5, borderWidth: 1, borderRadius: 10, paddingHorizontal: 7, paddingVertical: 2, marginLeft: 4 },
   etiketNokta: { width: 7, height: 7, borderRadius: 4 },
-  etiketYazi: { fontSize: 12, fontWeight: '700' },
+  etiketYazi: { fontSize: 12, ...BASLIK_YAZI, fontWeight: '700' },
   saat: { color: T.metin3, fontSize: 11, fontVariant: ['tabular-nums'], marginRight: 6 },
   // yazma şeridi sohbetteki gibi: zeminle aynı, yazı kutusu kenarlıklı ve yuvarlak köşeli
   alt: { flexDirection: 'row', alignItems: 'flex-end', gap: 10, padding: 10 },

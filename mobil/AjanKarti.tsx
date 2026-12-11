@@ -3,7 +3,7 @@
 // ve onay (alıntı). Görev listesi yoksa yüzde uydurulmaz: çubuk belirsiz (kayan parça) olur.
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
-import { T, golgeStil } from './tema';
+import { T, golgeStil, BASLIK_YAZI } from './tema';
 
 export type AjanIlerleme = { adim?: string; arac?: number; tamam?: number; toplam?: number };
 
@@ -103,9 +103,9 @@ const st = StyleSheet.create({
   calisanKart: { backgroundColor: T.yuzey, borderWidth: 1, borderColor: 'rgba(34,197,94,0.45)', ...golgeStil },
   onayKart: { backgroundColor: T.yuzey, borderWidth: 1, borderColor: 'rgba(245,158,11,0.55)', ...golgeStil },
   ust: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-  ad: { flex: 1, color: T.metin, fontSize: 17, fontWeight: '700' },
+  ad: { flex: 1, color: T.metin, fontSize: 17, ...BASLIK_YAZI, fontWeight: '700' },
   etiket: { borderRadius: 6, paddingHorizontal: 7, paddingVertical: 3, marginTop: 1 },
-  etiketYazi: { fontSize: 11, fontWeight: '800', letterSpacing: 0.5 },
+  etiketYazi: { fontSize: 11, ...BASLIK_YAZI, fontWeight: '800', letterSpacing: 0.5 },
   alt: { color: T.metin3, fontSize: 12, fontVariant: ['tabular-nums'] },
   cubuk: { height: 8, borderRadius: 4, backgroundColor: T.yuzey3, overflow: 'hidden', marginTop: 10 },
   dolu: { height: 8, borderRadius: 4, backgroundColor: YESIL, justifyContent: 'center', alignItems: 'flex-end' },
@@ -119,7 +119,7 @@ const st = StyleSheet.create({
   dugme: { flex: 1, borderRadius: 12, paddingVertical: 11, alignItems: 'center' },
   dugmeDolu: { backgroundColor: SARI },
   dugmeBos: { borderWidth: 1, borderColor: T.kenarKoyu, backgroundColor: T.yuzey },
-  dugmeYazi: { color: T.metin, fontSize: 15, fontWeight: '700' },
+  dugmeYazi: { color: T.metin, fontSize: 15, ...BASLIK_YAZI, fontWeight: '700' },
   kapat: { color: T.metin3, fontSize: 12 },
   biten: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 12,
     backgroundColor: T.yuzey, borderWidth: 1, borderColor: T.kenar },

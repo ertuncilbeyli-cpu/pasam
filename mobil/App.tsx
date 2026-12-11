@@ -36,7 +36,7 @@ import {
   AudioModule, RecordingPresets, createAudioPlayer, setAudioModeAsync, setIsAudioActiveAsync, useAudioRecorder,
   type AudioPlayer,
 } from 'expo-audio';
-import { T, golgeStil } from './tema';
+import { T, golgeStil, BASLIK_YAZI } from './tema';
 import { Alert, Anahtar, Toast } from './Katman';
 
 // WhatsApp taslağı: dokununca WhatsApp o sohbette mesaj yazılı açılır; göndermeyi kullanıcı yapar
@@ -1580,7 +1580,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
           onPress={() => ajanAc(item.id)} onLongPress={() => ajanAdlandir(item)} delayLongPress={400}>
           {item.aktif ? <YanipSonen /> : <View style={[s.ajanIsik, { backgroundColor: T.kenarKoyu, shadowOpacity: 0 }]} />}
           <View style={{ flex: 1 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>{item.ad_verildi ? <Ikon ad="sabit" boyut={14} renk={IKON_TURUNCU} /> : null}<Text style={[s.sohbetAd, item.ad_verildi && { fontWeight: '700' }]} numberOfLines={1}>{item.ad}</Text></View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>{item.ad_verildi ? <Ikon ad="sabit" boyut={14} renk={IKON_TURUNCU} /> : null}<Text style={[s.sohbetAd, item.ad_verildi && { ...BASLIK_YAZI, fontWeight: '700' }]} numberOfLines={1}>{item.ad}</Text></View>
             <Text style={[s.sohbetAlt, item.aktif && { color: T.basari }]} numberOfLines={1}>
               {item.aktif ? 'Çalışıyor' : 'Bitti'} · {onceYazi(item.son)}{item.klasor && item.klasor !== item.ad ? ` · ${item.klasor}` : ''}{(item.calisma ?? 1) > 1 ? ` · ${item.calisma} görev` : ''}{item.model_efor ? ` · ${item.model_efor}` : ''}
             </Text>
@@ -1589,7 +1589,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         </Pressable>
         {silinecek === item.id ? (
           <View style={{ flexDirection: 'row', gap: 12 }}>
-            <Pressable onPress={() => ajanSil(item)} hitSlop={8}><Text style={{ color: T.hata, fontWeight: '700' }}>Sil</Text></Pressable>
+            <Pressable onPress={() => ajanSil(item)} hitSlop={8}><Text style={{ color: T.hata, ...BASLIK_YAZI, fontWeight: '700' }}>Sil</Text></Pressable>
             <Pressable onPress={() => setSilinecek(null)} hitSlop={8}><Text style={{ color: T.metin2 }}>Vazgeç</Text></Pressable>
           </View>
         ) : (
@@ -1951,7 +1951,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         <View style={{ flex: 1 }}>
         <View style={s.ajanBaslik}>
           <Pressable onPress={kapat} hitSlop={12} accessibilityLabel="Geri"><Text style={s.geri}>‹</Text></Pressable>
-          <Text style={[s.sohbetAd, { flex: 1, fontSize: 22, fontWeight: '800' }]}>Ajanlar</Text>
+          <Text style={[s.sohbetAd, { flex: 1, fontSize: 22, ...BASLIK_YAZI, fontWeight: '800' }]}>Ajanlar</Text>
           {calisan.length > 0 && <Text style={[s.sohbetAlt, { color: T.basari }]}>{calisan.length} çalışıyor</Text>}
         </View>
         <FlatList
@@ -2085,12 +2085,12 @@ const kotaRengi = (y: number) => (y >= 80 ? T.hata : y >= 50 ? T.uyari : T.basar
 
 const s = StyleSheet.create({
   kota: { borderWidth: 1, borderRadius: 9, paddingHorizontal: 6, paddingVertical: 1 },
-  kotaYazi: { fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  kotaYazi: { fontSize: 12, ...BASLIK_YAZI, fontWeight: '700', fontVariant: ['tabular-nums'] },
   kok: { flex: 1, backgroundColor: T.zemin },
   ust: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 12,
     borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: T.kenar },
   nokta: { width: 9, height: 9, borderRadius: 5 },
-  ad: { color: T.metin, fontSize: 17, fontWeight: '700' },
+  ad: { color: T.metin, fontSize: 17, ...BASLIK_YAZI, fontWeight: '700' },
   durum: { color: T.metin3, fontSize: 13 },
   durumSabit: { color: T.uyari, fontSize: 13, marginLeft: 8, flexShrink: 1 },
   ustDugme: { color: T.metin2, fontSize: 15, marginLeft: 4 },
@@ -2100,17 +2100,17 @@ const s = StyleSheet.create({
     fontStyle: 'italic', backgroundColor: 'rgba(253,251,249,0.92)', borderRadius: 10, overflow: 'hidden' },
   sohbetAcik: { backgroundColor: T.basariDolgu, borderWidth: 1, borderColor: 'rgba(34,197,94,0.45)' },
   acikNokta: { width: 7, height: 7, borderRadius: 4, backgroundColor: T.basariAcik },
-  acikYazi: { color: T.basari, fontSize: 11, fontWeight: '700' },
+  acikYazi: { color: T.basari, fontSize: 11, ...BASLIK_YAZI, fontWeight: '700' },
   benSatir: { alignItems: 'flex-end', paddingLeft: 48 },
   saat: { color: T.metin3, fontSize: 11, marginTop: 3, marginHorizontal: 6, fontVariant: ['tabular-nums'] },
   waKart: { backgroundColor: T.yuzey, borderWidth: 1, borderColor: 'rgba(37,211,102,0.5)', borderRadius: 16,
     padding: 12, gap: 6, maxWidth: '100%' },
-  waBaslik: { color: T.whatsapp, fontSize: 13, fontWeight: '700' },
+  waBaslik: { color: T.whatsapp, fontSize: 13, ...BASLIK_YAZI, fontWeight: '700' },
   waNumara: { color: T.metin3, fontSize: 12, fontVariant: ['tabular-nums'] },
   waMetin: { color: T.metin, fontSize: 15, lineHeight: 21 },
   waNot: { color: T.metin3, fontSize: 11.5 },
   waDugme: { backgroundColor: '#25d366', borderRadius: 12, paddingVertical: 11, alignItems: 'center', marginTop: 4 },
-  waDugmeYazi: { color: '#062e16', fontSize: 15, fontWeight: '800' },
+  waDugmeYazi: { color: '#062e16', fontSize: 15, ...BASLIK_YAZI, fontWeight: '800' },
   okunmamisNokta: { width: 8, height: 8, borderRadius: 4, backgroundColor: T.vurgu, marginLeft: 5 },
   yeniArti: { color: T.metin2, fontSize: 28, fontWeight: '300', lineHeight: 30, marginLeft: 4, marginTop: -3 },
   oSatir: { flexDirection: 'row', justifyContent: 'flex-start', alignItems: 'center', paddingRight: 8 },
@@ -2153,7 +2153,7 @@ const s = StyleSheet.create({
   menu: { flex: 1, padding: 20, gap: 20, justifyContent: 'center' },
   menuDugme: { flex: 1, maxHeight: 320, overflow: 'hidden', paddingVertical: 8, borderRadius: 24, backgroundColor: T.yuzey, borderWidth: 1, ...golgeStil,
     borderColor: T.kenar, alignItems: 'center', justifyContent: 'center', gap: 10 },
-  menuYazi: { color: T.metin, fontSize: 24, fontWeight: '700' },
+  menuYazi: { color: T.metin, fontSize: 24, ...BASLIK_YAZI, fontWeight: '700' },
   menuAlt: { color: T.metin3, fontSize: 14 },
   ayarKutu: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18, paddingVertical: 12, borderRadius: 18,
     backgroundColor: T.yuzey, borderWidth: 1, borderColor: T.kenar, ...golgeStil },
@@ -2186,11 +2186,11 @@ const s = StyleSheet.create({
     justifyContent: 'center', borderWidth: 1, borderColor: T.kenar },
   ekResim: { width: '100%', height: '100%' },
   ekYuzde: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' },
-  ekYuzdeYazi: { color: '#fff', fontSize: 12, fontWeight: '700' },
+  ekYuzdeYazi: { color: '#fff', fontSize: 12, ...BASLIK_YAZI, fontWeight: '700' },
   ekSil: { position: 'absolute', top: 2, right: 2, width: 18, height: 18, borderRadius: 9, backgroundColor: 'rgba(0,0,0,0.7)',
     alignItems: 'center', justifyContent: 'center' },
   dinlemeYazi: { position: 'absolute', left: 0, right: 0, bottom: 28, alignItems: 'center' },
-  dinlemeBaslik: { color: '#0891B2', fontSize: 20, fontWeight: '700' },
+  dinlemeBaslik: { color: '#0891B2', fontSize: 20, ...BASLIK_YAZI, fontWeight: '700' },
   dinlemeAlt: { color: T.metin3, fontSize: 13, marginTop: 4 },
   dinlemeCanli: { color: T.metin, fontSize: 17, lineHeight: 23, textAlign: 'center', marginTop: 8, marginHorizontal: 24 },
   kayitCubuk: { flex: 1, height: 46, borderRadius: 23, backgroundColor: T.vurguAcik, flexDirection: 'row',
@@ -2202,7 +2202,7 @@ const s = StyleSheet.create({
   sohbetAd: { color: T.metin, fontSize: 15 },
   sohbetAlt: { color: T.metin3, fontSize: 12, marginTop: 2 },
   kurulum: { flex: 1, padding: 24, justifyContent: 'center', gap: 16 },
-  baslikBuyuk: { color: T.metin, fontSize: 34, fontWeight: '800' },
+  baslikBuyuk: { color: T.metin, fontSize: 34, ...BASLIK_YAZI, fontWeight: '800' },
   aciklama: { color: T.metin2, fontSize: 15, lineHeight: 21 },
   kodKutusu: { color: T.metin, backgroundColor: T.yuzey, borderWidth: 1, borderColor: T.kenarKoyu, borderRadius: 12, padding: 12, minHeight: 80, fontSize: 14 },
   dugme: { backgroundColor: T.vurgu, borderRadius: 12, padding: 14, alignItems: 'center' },
