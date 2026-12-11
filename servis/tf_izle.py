@@ -60,10 +60,7 @@ def build_durumu(e, build):
 
 
 def bildir(metin):
-    try:
-        import notlar
-        notlar.not_ekle("Derleme", metin, kaynak="derleme")
-    except Exception as ex: print("HATA not defteri:", type(ex).__name__, file=sys.stderr)
+    # not defterine yazılmaz; yalnız telefona bildirim
     try:
         import apns
         for t in json.loads((S / "gizli" / "push.json").read_text()):
