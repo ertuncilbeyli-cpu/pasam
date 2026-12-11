@@ -1289,9 +1289,6 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         </Pressable>
         <View style={[s.nokta, { backgroundColor: DURUM_RENGI[durum] ?? '#888' }]} />
         <Text style={s.ad}>Paşam</Text>
-        {(kayitta || durum === 'dinliyor' || durum === 'yaziya_ceviriyor' || durum === 'dusunuyor') && (
-          <Text style={s.durumSabit} numberOfLines={1}>{kayitta || durum === 'dinliyor' ? 'Dinliyorum' : 'Düşünüyorum'}</Text>
-        )}
         {kota && (
           <Pressable hitSlop={8} onPress={() => Alert.alert(`Haftalık kullanım %${kota.haftalik}`,
             kota.sifirlanma ? `Sıfırlanma: ${new Date(kota.sifirlanma * 1000).toLocaleString('tr-TR',
