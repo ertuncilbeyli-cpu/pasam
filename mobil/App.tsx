@@ -6,8 +6,8 @@ import Svg, { Path } from 'react-native-svg';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, Animated, AppState, Image, FlatList, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, Pressable,
-  StyleSheet, Switch, Text, TextInput, View,
+  ActivityIndicator, Animated, AppState, Easing, Image, FlatList, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, Pressable,
+  StyleSheet, Text, TextInput, View, PanResponder, useWindowDimensions,
   ScrollView,
 } from 'react-native';
 import Kafa from './Kafa';
@@ -37,6 +37,7 @@ import {
   type AudioPlayer,
 } from 'expo-audio';
 import { T, golgeStil } from './tema';
+import { Alert, Anahtar, Toast } from './Katman';
 
 // WhatsApp taslağı: dokununca WhatsApp o sohbette mesaj yazılı açılır; göndermeyi kullanıcı yapar
 type Baglanti = { id: string; tur: string; kisi: string; numara: string; url: string; metin: string; not?: string };
@@ -381,7 +382,7 @@ class SesKuyrugu {
 const daktiloKonum = new Map<string, number>();
 // basılı tutunca menü: düz metin kopyalar (sistem seçimi yazı rengini de taşıyor, Mail'de beyaz görünüyordu)
 function metinMenusu(metin: string) {
-  const kopyala = () => { Clipboard.setStringAsync(metin).then(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)).catch(() => {}); };
+  const kopyala = () => { Clipboard.setStringAsync(metin).then(() => { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); Toast.goster('Kopyalandı'); }).catch(() => {}); };
   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
   if (Platform.OS === 'ios') ActionSheetIOS.showActionSheetWithOptions({ options: ['Kopyala', 'Vazgeç'], cancelButtonIndex: 1 }, i => { if (i === 0) kopyala(); });
   else Alert.alert('', undefined, [{ text: 'Kopyala', onPress: kopyala }, { text: 'Vazgeç', style: 'cancel' }]);
@@ -416,7 +417,7 @@ function Daktilo({ id, metin: m, style, menu }: { id: string; metin?: string; st
     return () => clearInterval(z);
   }, [id, eksik]);
   if (menu) return <Text style={style} onLongPress={() => metinMenusu(metin)}>{canli ? metin.slice(0, n) : metin}</Text>;
-  return <Text selectable style={style}>{canli ? metin.slice(0, n) : metin}</Text>;
+  return <Text style={style} onLongPress={() => metinMenusu(metin)}>{canli ? metin.slice(0, n) : metin}</Text>;
 }
 
 // ---------------- ajan şeridi: yanıp sönen yeşil ışık ----------------
@@ -483,6 +484,42 @@ const FAZ_RENGI: Record<string, string> = {
   dinliyor: '#0891B2', yaziya_ceviriyor: '#D97706', dusunuyor: '#D97706', arac: T.mor, yaziyor: T.basariAcik, konusuyor: T.vurgu,
 };
 
+// Yığına itilmiş tam sayfa hissi: sağdan kayarak gelir, sol kenardan kaydırarak (iOS geri hareketi) ya da geri
+// düğmesiyle kayarak kapanır. Altındaki sohbet bağlı kalır (durumu kaybolmaz). ustte: true ise geri hareketi
+// sayfayı kapatmaz, yalnız `geri` çağrılır (ör. ajan ayrıntısından listeye).
+function KenarSayfa({ geri, kapatmaz, children }: { geri: () => void; kapatmaz: boolean; children: (kapat: () => void) => React.ReactNode }) {
+  const { width } = useWindowDimensions();
+  const x = useRef(new Animated.Value(width)).current;
+  const son = useRef({ geri, kapatmaz, width });
+  son.current = { geri, kapatmaz, width };
+  useEffect(() => {
+    Animated.timing(x, { toValue: 0, duration: 260, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+  }, [x]);
+  const kapat = useCallback(() => {
+    Keyboard.dismiss();
+    Animated.timing(x, { toValue: son.current.width, duration: 220, easing: Easing.in(Easing.cubic), useNativeDriver: true })
+      .start(({ finished }) => { if (finished) son.current.geri(); });
+  }, [x]);
+  const geriGel = () => Animated.timing(x, { toValue: 0, duration: 180, useNativeDriver: true }).start();
+  const pan = useRef(PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onMoveShouldSetPanResponder: () => true,
+    onPanResponderMove: (_, g) => x.setValue(Math.max(0, g.dx)),
+    onPanResponderRelease: (_, g) => {
+      if (g.dx > son.current.width * 0.3 || g.vx > 0.6) {
+        if (son.current.kapatmaz) { geriGel(); son.current.geri(); } else kapat();
+      } else geriGel();
+    },
+    onPanResponderTerminate: geriGel,
+  })).current;
+  return (
+    <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: T.zemin, transform: [{ translateX: x }] }]}>
+      {children(kapat)}
+      <View {...pan.panHandlers} style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 22 }} />
+    </Animated.View>
+  );
+}
+
 function AjanSeridi({ adlar, ac }: { adlar: string[]; ac: () => void }) {
   const p = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -518,7 +555,7 @@ function Kurulum({ kaydet }: { kaydet: (adres: string) => void }) {
         Mac'teki Paşam'a bağlanmak için bağlantı kodu gerekiyor. Telefonda Tailscale açık olmalı. En kolayı: Mac'teki Paşam kurulum penceresindeki karekodu iPhone kamerasıyla okut.
       </Text>
       <TextInput style={s.kodKutusu} value={kod} onChangeText={setKod} placeholder="wss://…?jeton=…"
-        placeholderTextColor={T.metin3} autoCapitalize="none" autoCorrect={false} multiline />
+        placeholderTextColor={T.metin3} selectionColor={T.vurgu} keyboardAppearance="light" autoCapitalize="none" autoCorrect={false} multiline />
       <Pressable style={s.dugme} onPress={async () => { const t = await Clipboard.getStringAsync(); setKod(t); dene(t); }}>
         <Text style={s.dugmeYazi}>Panodan yapıştır ve bağlan</Text>
       </Pressable>
@@ -1460,7 +1497,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
           <View style={s.waKart}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Ikon ad="sohbet" boyut={16} renk={T.whatsapp} /><Text style={s.waBaslik}>WhatsApp taslağı · {b.kisi || 'kişiyi sen seç'}</Text></View>
             {!!b.numara && <Text style={s.waNumara}>+{b.numara}</Text>}
-            <Text selectable style={s.waMetin}>{b.metin}</Text>
+            <Text style={s.waMetin} onLongPress={() => metinMenusu(b.metin)}>{b.metin}</Text>
             {!!b.not && <Text style={s.waNot}>{b.not}</Text>}
             <Pressable style={({ pressed }) => [s.waDugme, pressed && { opacity: 0.7 }]} accessibilityLabel="WhatsApp'ta aç"
               onPress={() => { Haptics.selectionAsync().catch(() => {}); Linking.openURL(b.url).catch((e) => Alert.alert('Açılamadı', String(e?.message ?? e))); }}>
@@ -1472,7 +1509,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         </View>
       );
     }
-    if (item.tur === 'hata') return <Text selectable style={s.hata}>{item.metin}</Text>;
+    if (item.tur === 'hata') return <Text style={s.hata} onLongPress={() => metinMenusu(item.metin)}>{item.metin}</Text>;
     return <Text style={s.bilgi}>· {item.metin}</Text>;
   };
 
@@ -1524,7 +1561,11 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
     gidenEkle('yaz', { metin: t, ekler: [], kaynak: 'telefon' }, t);
     setEkran('sohbet');
   };
-  const goster: Ekran = ekran;
+  // Ajanlar tam sayfa olarak sohbetin ÜSTÜNE biner (yığına itilen ekran); altta sohbet/sekme kaldığı yerde durur
+  const ajanSayfasi = ekran === 'ajanlar' || ekran === 'ajan';
+  const altEkran = useRef<Ekran>('sohbet');
+  if (!ajanSayfasi) altEkran.current = ekran;
+  const goster: Ekran = ajanSayfasi ? altEkran.current : ekran;
   const sekme = (e: Ekran) => {
     setEkran((x) => (x === e ? 'sohbet' : e));
     if (e === 'medya') gonder({ tip: 'medya_listesi' });
@@ -1641,7 +1682,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
                   <Text style={s.ayarBaslik}>Sessizlikte otomatik gönder</Text>
                   <Text style={s.ayarAlt}>Sesli mesajda sustuğunda (~1 sn) Paşam kendiliğinden gönderir; onay düğmesi yine çalışır</Text>
                 </View>
-                <Switch trackColor={{ true: T.vurgu, false: T.yuzey3 }} value={otoGonder} accessibilityLabel="Sessizlikte otomatik gönder" onValueChange={setOtoGonder} />
+                <Anahtar value={otoGonder} accessibilityLabel="Sessizlikte otomatik gönder" onValueChange={setOtoGonder} />
               </View>
             ) : null}
             {Platform.OS === 'ios' && carplayOzet !== null ? (
@@ -1650,7 +1691,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
                   <Text style={s.ayarBaslik}>CarPlay'de günün özeti</Text>
                   <Text style={s.ayarAlt}>Arabaya binince Paşam özeti geçmeyi önce sorar (günde en çok 3, saatte 1)</Text>
                 </View>
-                <Switch trackColor={{ true: T.vurgu, false: T.yuzey3 }} value={carplayOzet} accessibilityLabel="CarPlay'de günün özeti" onValueChange={(v) => {
+                <Anahtar value={carplayOzet} accessibilityLabel="CarPlay'de günün özeti" onValueChange={(v) => {
                   setCarplayOzet(v);
                   if (ws.current?.readyState === WebSocket.OPEN) ws.current.send(JSON.stringify({ tip: 'carplay_ozet', acik: v }));
                 }} />
@@ -1699,11 +1740,11 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
           </Pressable>
         )}
         <View style={{ flex: 1, minWidth: 4 }} />
-        <Pressable onPress={() => { Keyboard.dismiss(); setEkran((x) => (x === 'ajanlar' || x === 'ajan' ? 'sohbet' : 'ajanlar')); }}
+        <Pressable onPress={() => { Keyboard.dismiss(); setEkran('ajanlar'); }}
           hitSlop={8} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}
           accessibilityLabel={ajanlar.length ? `Ajanlar, ${ajanlar.length} çalışıyor` : 'Ajanlar'}>
           {ajanlar.length > 0 && <YanipSonen />}
-          <Text style={[s.ustDugme, (goster === 'ajanlar' || goster === 'ajan') && s.ustSecili]}>Ajanlar</Text>
+          <Text style={[s.ustDugme, ajanSayfasi && s.ustSecili]}>Ajanlar</Text>
         </Pressable>
         <Pressable hitSlop={8} style={{ marginLeft: 4 }}
           accessibilityLabel={sessiz ? 'Sessiz kip açık, sesi aç' : 'Sessize al'}
@@ -1728,105 +1769,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         </Pressable>
       </View>
 
-      {goster === 'ajanlar' ? (() => {
-        // çalışanlar ve onay bekleyenler kart, bugün bitenler saatli satır, daha eskiler eski satır biçiminde
-        const L = ajanListesi ?? [];
-        const bugunBas = new Date(); bugunBas.setHours(0, 0, 0, 0);
-        const calisan = L.filter((a) => a.aktif);
-        const onayda = L.filter((a) => !a.aktif && !!a.onay);
-        const bugun = L.filter((a) => !a.aktif && !a.onay && !!a.bitis && a.bitis * 1000 >= bugunBas.getTime());
-        const diger = L.filter((a) => !calisan.includes(a) && !onayda.includes(a) && !bugun.includes(a));
-        const altYazi = (a: AjanOzet) => [a.model_efor, a.klasor && a.klasor !== a.ad ? a.klasor : '', onceYazi(a.son)].filter(Boolean).join(' · ');
-        return (
-        <FlatList
-          data={diger}
-          keyExtractor={(x) => x.id}
-          contentContainerStyle={{ padding: 12, gap: 8 }}
-          ListHeaderComponent={
-            <View style={{ gap: 8 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 2 }}>
-                <Pressable onPress={() => setEkran('sohbet')} hitSlop={12}><Text style={s.geri}>‹</Text></Pressable>
-                <Text style={[s.sohbetAd, { flex: 1, fontSize: 22, fontWeight: '800' }]}>Ajanlar</Text>
-                {calisan.length > 0 && <Text style={[s.sohbetAlt, { color: T.basari }]}>{calisan.length} çalışıyor</Text>}
-              </View>
-              {calisan.map((a) => (
-                <AjanKarti key={a.id} ad={a.ad} alt={altYazi(a)} ilerleme={a.ilerleme} ac={() => ajanAc(a.id)} uzun={() => ajanMenusu(a)} />
-              ))}
-              {onayda.map((a) => (
-                <AjanKarti key={a.id} ad={a.ad} alt={altYazi(a)} onay={a.onay} ac={() => ajanAc(a.id)} uzun={() => ajanMenusu(a)}
-                  onayla={() => ajanaCevap(a, 'Onaylıyorum, devam et.')} kapat={() => onayKapat(a)}
-                  yanitla={() => Alert.prompt(a.ad, 'Ajana cevabın (Paşam iletir):', [
-                    { text: 'Vazgeç', style: 'cancel' },
-                    { text: 'Gönder', onPress: (x?: string) => { const c = (x ?? '').trim(); if (c) ajanaCevap(a, c); } },
-                  ], 'plain-text')} />
-              ))}
-              {bugun.length > 0 && <Text style={[s.gecmisBaslik, { marginTop: 8 }]}>BUGÜN BİTENLER</Text>}
-              {bugun.map((a) => (
-                <BitenSatir key={a.id} ad={a.ad} saat={saatYazi((a.bitis ?? a.son) * 1000)} ac={() => ajanAc(a.id)} uzun={() => ajanMenusu(a)} />
-              ))}
-              {diger.length > 0 && L.length > diger.length && <Text style={[s.gecmisBaslik, { marginTop: 8 }]}>DAHA ÖNCE</Text>}
-            </View>
-          }
-          ListEmptyComponent={ajanListesi === null ? <ActivityIndicator color={T.metin3} style={{ marginTop: 30 }} />
-            : L.length ? undefined : <Text style={s.bos}>Henüz ajan yok.</Text>}
-          ListFooterComponent={arsivdekiler.length ? (
-            <View style={{ gap: 8, marginTop: 8 }}>
-              <Pressable onPress={() => setArsivAcik((x) => !x)} hitSlop={8}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}><Ikon ad={arsivAcik ? 'asagi' : 'sag'} boyut={14} renk={T.metin3} /><Text style={s.gecmisBaslik}>Arşiv ({arsivdekiler.length}) · 3 günden eski, adsız ajanlar</Text></View>
-              </Pressable>
-              {arsivAcik && arsivdekiler.map((item) => <View key={item.id}>{ajanSatiri(item)}</View>)}
-            </View>
-          ) : undefined}
-          renderItem={({ item }) => ajanSatiri(item)}
-        />
-        );
-      })() : goster === 'ajan' ? (() => {
-        const a = ajanListesi?.find((x) => x.id === acikAjan);
-        return (
-          <View style={{ flex: 1 }}>
-            <View style={s.ajanBaslik}>
-              <Pressable onPress={() => setEkran('ajanlar')} hitSlop={12}><Text style={s.geri}>‹</Text></Pressable>
-              <View style={{ flex: 1 }}>
-                <Text style={s.sohbetAd} numberOfLines={1}>{a?.ad ?? 'Ajan'}</Text>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
-                  {ajanAktif ? <YanipSonen /> : null}
-                  <Text style={[s.sohbetAlt, ajanAktif && { color: T.basari }]} numberOfLines={2}>
-                    {ajanAktif ? `Şu an: ${simdiYazi(ajanOlaylari)}` : `Bitti${a?.bitis ? ` · ${onceYazi(a.bitis)}` : ''}`}
-                  </Text>
-                </View>
-              </View>
-            </View>
-            <FlatList
-              inverted
-              data={ajanOlaylari.slice().reverse()}
-              keyExtractor={(_, i) => String(ajanOlaylari.length - i)}
-              contentContainerStyle={{ padding: 12, gap: 6 }}
-              ListEmptyComponent={<ActivityIndicator color={T.metin3} style={{ marginTop: 30 }} />}
-              renderItem={({ item }) => {
-                const saat = item.zaman ? saatYazi(item.zaman * 1000) : '';
-                if (item.tur === 'ben')
-                  return (
-                    <View style={s.benSatir}>
-                      <Text selectable style={[s.balon, s.benBalon, { fontSize: 14, lineHeight: 19 }]}>{item.metin}</Text>
-                      {!!saat && <Text style={[s.saat, { textAlign: 'right' }]}>{saat}</Text>}
-                    </View>
-                  );
-                if (item.tur === 'o')
-                  return (
-                    <View style={{ alignItems: 'flex-start', paddingRight: 24 }}>
-                      <Text selectable style={[s.balon, s.oBalon, { fontSize: 14, lineHeight: 19 }]}>{item.metin}</Text>
-                      {!!saat && <Text style={s.saat}>{saat}</Text>}
-                    </View>
-                  );
-                if (item.tur === 'arac') return <Text style={s.ajanArac} numberOfLines={3}>{item.metin}</Text>;
-                if (item.tur === 'sonuc')
-                  return item.metin ? <Text style={[s.ajanSonuc, item.hata && { color: T.hata }]} numberOfLines={2}>{item.metin}</Text> : null;
-                return <Text style={[s.bilgi, { textAlign: 'center' }]}>· {item.metin} ·</Text>;
-              }}
-            />
-          </View>
-        );
-      })() : goster === 'notlar' ? (
+      {goster === 'notlar' ? (
         <NotDefteri adres={adres} basliklar={notBasliklar} gonder={gonder} medyaAc={medyaAc}
           susturt={() => ses.sustur()} sesAyari={SES_AYARI} />
       ) : goster === 'medya' ? (
@@ -1971,7 +1914,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
           <>
             <Pressable style={s.arti} onPress={ekSec} hitSlop={6}><Ikon ad="arti" boyut={26} renk={T.metin2} /></Pressable>
             <TextInput style={s.girdi} value={yazi} onChangeText={setYazi} placeholder="Yaz bakalım…"
-              placeholderTextColor={T.metin3} multiline onSubmitEditing={yaziGonder} />
+              placeholderTextColor={T.metin3} selectionColor={T.vurgu} keyboardAppearance="light" multiline onSubmitEditing={yaziGonder} />
             {/* durdur ayrı küçük düğme: gönder/mikrofon meşgulken de çalışır (mesaj serviste sıraya girer) */}
             {(islem || durum === 'yaziya_ceviriyor') && (
               <Pressable style={s.durdurKucuk} onPress={iptal} hitSlop={8} accessibilityLabel="Durdur">
@@ -1993,6 +1936,111 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
       </>)}
       {durum === 'yaziya_ceviriyor' && <ActivityIndicator style={{ marginBottom: 6 }} color={T.uyariAcik} />}
       <Goruntuleyici oge={acikMedya} liste={acikMedyaListesi} ws={adres} kapat={() => setAcikMedya(null)} />
+      {ajanSayfasi && (
+        <KenarSayfa kapatmaz={ekran === 'ajan'} geri={() => setEkran(ekran === 'ajan' ? 'ajanlar' : 'sohbet')}>
+          {(kapat) => (ekran === 'ajanlar' ? (((kapat: () => void) => {
+        // çalışanlar ve onay bekleyenler kart, bugün bitenler saatli satır, daha eskiler eski satır biçiminde
+        const L = ajanListesi ?? [];
+        const bugunBas = new Date(); bugunBas.setHours(0, 0, 0, 0);
+        const calisan = L.filter((a) => a.aktif);
+        const onayda = L.filter((a) => !a.aktif && !!a.onay);
+        const bugun = L.filter((a) => !a.aktif && !a.onay && !!a.bitis && a.bitis * 1000 >= bugunBas.getTime());
+        const diger = L.filter((a) => !calisan.includes(a) && !onayda.includes(a) && !bugun.includes(a));
+        const altYazi = (a: AjanOzet) => [a.model_efor, a.klasor && a.klasor !== a.ad ? a.klasor : '', onceYazi(a.son)].filter(Boolean).join(' · ');
+        return (
+        <View style={{ flex: 1 }}>
+        <View style={s.ajanBaslik}>
+          <Pressable onPress={kapat} hitSlop={12} accessibilityLabel="Geri"><Text style={s.geri}>‹</Text></Pressable>
+          <Text style={[s.sohbetAd, { flex: 1, fontSize: 22, fontWeight: '800' }]}>Ajanlar</Text>
+          {calisan.length > 0 && <Text style={[s.sohbetAlt, { color: T.basari }]}>{calisan.length} çalışıyor</Text>}
+        </View>
+        <FlatList
+          data={diger}
+          keyExtractor={(x) => x.id}
+          contentContainerStyle={{ padding: 12, gap: 8 }}
+          ListHeaderComponent={
+            <View style={{ gap: 8 }}>
+              {calisan.map((a) => (
+                <AjanKarti key={a.id} ad={a.ad} alt={altYazi(a)} ilerleme={a.ilerleme} ac={() => ajanAc(a.id)} uzun={() => ajanMenusu(a)} />
+              ))}
+              {onayda.map((a) => (
+                <AjanKarti key={a.id} ad={a.ad} alt={altYazi(a)} onay={a.onay} ac={() => ajanAc(a.id)} uzun={() => ajanMenusu(a)}
+                  onayla={() => ajanaCevap(a, 'Onaylıyorum, devam et.')} kapat={() => onayKapat(a)}
+                  yanitla={() => Alert.prompt(a.ad, 'Ajana cevabın (Paşam iletir):', [
+                    { text: 'Vazgeç', style: 'cancel' },
+                    { text: 'Gönder', onPress: (x?: string) => { const c = (x ?? '').trim(); if (c) ajanaCevap(a, c); } },
+                  ], 'plain-text')} />
+              ))}
+              {bugun.length > 0 && <Text style={[s.gecmisBaslik, { marginTop: 8 }]}>BUGÜN BİTENLER</Text>}
+              {bugun.map((a) => (
+                <BitenSatir key={a.id} ad={a.ad} saat={saatYazi((a.bitis ?? a.son) * 1000)} ac={() => ajanAc(a.id)} uzun={() => ajanMenusu(a)} />
+              ))}
+              {diger.length > 0 && L.length > diger.length && <Text style={[s.gecmisBaslik, { marginTop: 8 }]}>DAHA ÖNCE</Text>}
+            </View>
+          }
+          ListEmptyComponent={ajanListesi === null ? <ActivityIndicator color={T.metin3} style={{ marginTop: 30 }} />
+            : L.length ? undefined : <Text style={s.bos}>Henüz ajan yok.</Text>}
+          ListFooterComponent={arsivdekiler.length ? (
+            <View style={{ gap: 8, marginTop: 8 }}>
+              <Pressable onPress={() => setArsivAcik((x) => !x)} hitSlop={8}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}><Ikon ad={arsivAcik ? 'asagi' : 'sag'} boyut={14} renk={T.metin3} /><Text style={s.gecmisBaslik}>Arşiv ({arsivdekiler.length}) · 3 günden eski, adsız ajanlar</Text></View>
+              </Pressable>
+              {arsivAcik && arsivdekiler.map((item) => <View key={item.id}>{ajanSatiri(item)}</View>)}
+            </View>
+          ) : undefined}
+          renderItem={({ item }) => ajanSatiri(item)}
+        />
+        </View>
+        );
+      }))(kapat) : (() => {
+        const a = ajanListesi?.find((x) => x.id === acikAjan);
+        return (
+          <View style={{ flex: 1 }}>
+            <View style={s.ajanBaslik}>
+              <Pressable onPress={() => setEkran('ajanlar')} hitSlop={12}><Text style={s.geri}>‹</Text></Pressable>
+              <View style={{ flex: 1 }}>
+                <Text style={s.sohbetAd} numberOfLines={1}>{a?.ad ?? 'Ajan'}</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
+                  {ajanAktif ? <YanipSonen /> : null}
+                  <Text style={[s.sohbetAlt, ajanAktif && { color: T.basari }]} numberOfLines={2}>
+                    {ajanAktif ? `Şu an: ${simdiYazi(ajanOlaylari)}` : `Bitti${a?.bitis ? ` · ${onceYazi(a.bitis)}` : ''}`}
+                  </Text>
+                </View>
+              </View>
+            </View>
+            <FlatList
+              inverted
+              data={ajanOlaylari.slice().reverse()}
+              keyExtractor={(_, i) => String(ajanOlaylari.length - i)}
+              contentContainerStyle={{ padding: 12, gap: 6 }}
+              ListEmptyComponent={<ActivityIndicator color={T.metin3} style={{ marginTop: 30 }} />}
+              renderItem={({ item }) => {
+                const saat = item.zaman ? saatYazi(item.zaman * 1000) : '';
+                if (item.tur === 'ben')
+                  return (
+                    <View style={s.benSatir}>
+                      <Text style={[s.balon, s.benBalon, { fontSize: 14, lineHeight: 19 }]} onLongPress={() => metinMenusu(item.metin)}>{item.metin}</Text>
+                      {!!saat && <Text style={[s.saat, { textAlign: 'right' }]}>{saat}</Text>}
+                    </View>
+                  );
+                if (item.tur === 'o')
+                  return (
+                    <View style={{ alignItems: 'flex-start', paddingRight: 24 }}>
+                      <Text style={[s.balon, s.oBalon, { fontSize: 14, lineHeight: 19 }]} onLongPress={() => metinMenusu(item.metin)}>{item.metin}</Text>
+                      {!!saat && <Text style={s.saat}>{saat}</Text>}
+                    </View>
+                  );
+                if (item.tur === 'arac') return <Text style={s.ajanArac} numberOfLines={3}>{item.metin}</Text>;
+                if (item.tur === 'sonuc')
+                  return item.metin ? <Text style={[s.ajanSonuc, item.hata && { color: T.hata }]} numberOfLines={2}>{item.metin}</Text> : null;
+                return <Text style={[s.bilgi, { textAlign: 'center' }]}>· {item.metin} ·</Text>;
+              }}
+            />
+          </View>
+        );
+      })())}
+        </KenarSayfa>
+      )}
     </KeyboardAvoidingView>
   );
 }
@@ -2026,8 +2074,8 @@ export default function App() {
       <SafeAreaView style={s.kok} edges={['top', 'bottom']}>
         <StatusBar style="dark" />
         {adres === undefined ? null : adres ? <Sohbet adres={adres} cikis={cikis} /> : <Kurulum kaydet={kaydet} />}
+        <AndroidKatman />
       </SafeAreaView>
-      <AndroidKatman />
     </SafeAreaProvider>
   );
 }
