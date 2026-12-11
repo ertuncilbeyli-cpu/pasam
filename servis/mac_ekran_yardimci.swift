@@ -108,17 +108,41 @@ func sagTikla(_ p: CGPoint) {
 }
 
 var surukluyor = false
+var sonSurukleNokta = CGPoint.zero
+var sonSurukleZaman = Date()
+// Telefondan ~30-60/sn nokta gelir; aradaki boşluğu küçük adımlarla doldur (doğrulama kaydırıcıları gibi
+// hareketi izleyen sayfalar "ışınlanma" görmesin, akıcı sürüklensin).
+func surukleAra(_ p: CGPoint) {
+    let a = sonSurukleNokta
+    let d = hypot(p.x - a.x, p.y - a.y)
+    let adim = min(12, Int(d / 6))
+    if adim > 1 {
+        for i in 1..<adim {
+            let t = CGFloat(i) / CGFloat(adim)
+            fareOlay(.leftMouseDragged, CGPoint(x: a.x + (p.x - a.x) * t, y: a.y + (p.y - a.y) * t))
+            usleep(1_500)
+        }
+    }
+    fareOlay(.leftMouseDragged, p)
+    sonSurukleNokta = p
+}
 func surukle(_ faz: String, _ p: CGPoint) {
+    sonSurukleZaman = Date()
     switch faz {
     case "bas":
+        if surukluyor { fareOlay(.leftMouseUp, sonSurukleNokta); usleep(8_000) }
         fareOlay(.mouseMoved, p); usleep(10_000)
-        fareOlay(.leftMouseDown, p); surukluyor = true
+        fareOlay(.leftMouseDown, p); surukluyor = true; sonSurukleNokta = p
     case "hareket":
-        if surukluyor { fareOlay(.leftMouseDragged, p) } else { fareOlay(.mouseMoved, p) }
+        if surukluyor { surukleAra(p) } else { fareOlay(.mouseMoved, p) }
     default:  // "birak"
-        if surukluyor { fareOlay(.leftMouseDragged, p); usleep(8_000); fareOlay(.leftMouseUp, p) }
+        if surukluyor { surukleAra(p); usleep(8_000); fareOlay(.leftMouseUp, p) }
         surukluyor = false
     }
+}
+// güvenlik: bırakma hiç gelmezse (bağlantı koptu, akış kapandı) tuş Mac'te basılı kalmasın
+func surukleyiKapat() {
+    if surukluyor { fareOlay(.leftMouseUp, sonSurukleNokta); surukluyor = false }
 }
 
 func kaydir(dx: Double, dy: Double, p: CGPoint?) {
@@ -405,6 +429,11 @@ odakSaati.schedule(deadline: .now() + 0.5, repeating: 0.5, leeway: .milliseconds
 odakSaati.setEventHandler { odakYokla() }
 odakSaati.resume()
 odakKuyrugu.async { odakYokla(zorla: true) }
+// sürükleme bekçisi: 20 sn'dir sürükleme komutu gelmediyse basılı tuşu bırak
+let surukleSaati = DispatchSource.makeTimerSource(queue: girdiKuyrugu)
+surukleSaati.schedule(deadline: .now() + 5, repeating: 5)
+surukleSaati.setEventHandler { if surukluyor && Date().timeIntervalSince(sonSurukleZaman) > 20 { surukleyiKapat() } }
+surukleSaati.resume()
 
 // komut okuyucu: stdin kapanınca çık
 Thread {
@@ -415,6 +444,7 @@ Thread {
         if k == "odak" { odakKuyrugu.async { odakYokla(zorla: true) }; continue }
         girdiKuyrugu.async { komut(m) }
     }
+    girdiKuyrugu.sync { surukleyiKapat() }
     DispatchQueue.main.async { yakalayici.dur(); bekleVeCik() }
 }.start()
 

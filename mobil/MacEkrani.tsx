@@ -1,6 +1,7 @@
 // Mac Ekranı: Mac'in ana ekranını canlı izleme ve telefondan dokunarak yönetme.
 // Kareler ve komutlar mevcut (jetonlu) websocket bağlantısından gider; servis tarafı: servis/mac_ekran.py.
-//   tek dokunuş: tık · uzun bas: sağ tık · çift dokunuş: çift tık
+//   tek dokunuş: tık · çift dokunuş: çift tık · iki parmakla dokunuş: sağ tık (iki parmağın ortasında)
+//   basılı tut (~0,4 sn): sol tuş Mac'te basılı kalır, parmak kaydıkça fare sürüklenir, kalkınca bırakılır
 //   tek parmakla sürükle: Mac'te sayfa kaydırma (tekerlek; bırakınca hızına göre bir süre süzülür) — tık GİTMEZ
 //   iki kez dokunup ikincide sürükle: fareyle sürükleme (pencere / dosya taşıma, seçim)
 //   iki parmak: yakınlaştır / kaydır (yakınlaşmamışken iki parmakla kaydırma da Mac'te tekerlek kaydırması)
@@ -41,7 +42,8 @@ const DOKUNMA_ESIK = 10;      // bu kadar kayarsa dokunuş değil kaydırma
 const SESSIZLIK_MS = 7000;    // akış açıkken bu kadar süre servisten hiçbir şey gelmezse yeniden bağlan
 const GIRDI_OMRU_MS = 5000;   // bağlantı koparken gönderilen tık/tuş en çok bu kadar eskiyse yeniden gönderilir
 const SUZULME_ESIK = 0.25;    // px/ms: bırakırken bundan hızlıysa kaydırma süzülerek sürer
-const UZUN_BASMA_MS = 550;
+const UZUN_BASMA_MS = 400;     // basılı tutma: fareyle sürükleme başlar
+const IKI_DOKUNUS_MS = 450;    // iki parmak bu sürede hareketsiz kalkarsa sağ tık
 const CIFT_TIK_MS = 280;
 // En çok yakınlaştırma: 1 Mac pikseli telefonda ~3 nokta olana kadar (piksel netliği; 2940 px Retina'da dikeyde ≈ 22×)
 const MAKS_OLCEK_ALT = 8;
@@ -98,7 +100,8 @@ export function MacEkrani({ gonder, dinleyici, bagli, geri, yenidenBaglan }: Pro
     if ((m.k === 'tik' || m.k === 'sag' || m.k === 'surukle') && typeof m.u === 'number' && typeof m.v === 'number')
       sonNokta.current = { u: m.u, v: m.v };
     let mesaj: object = { tip: 'ekran_girdi', ...m };
-    if (ONAYLI.has(m.k)) {
+    // sürüklemenin başlangıcı ve bitişi de kaybolmamalı (yoksa Mac'te tuş basılı kalır); ara noktalar onaysız
+    if (ONAYLI.has(m.k) || (m.k === 'surukle' && m.faz !== 'hareket')) {
       const i = `${OTURUM}-${++girdiNo.current}`;
       mesaj = { ...mesaj, i };
       onaysiz.current.set(i, { m: mesaj, t: Date.now() });
@@ -364,6 +367,8 @@ export function MacEkrani({ gonder, dinleyici, bagli, geri, yenidenBaglan }: Pro
     tikBekleyen: null as null | { u: number; v: number; x: number; y: number },
     tikZ: undefined as ReturnType<typeof setTimeout> | undefined,
     sonSurukle: 0,
+    ikiT0: 0, ikiTik: false,   // iki parmakla dokunuş (sağ tık) adayı: başlama zamanı, hâlâ aday mı
+    ikiNokta: { x: 0, y: 0 } as Nokta,
     suruklemeAdayi: false,      // dokunuştan hemen sonra aynı yere ikinci dokunuş: kayarsa fareyle sürükleme
     durdurmaDokunusu: false,    // süzülen kaydırmayı durdurmak için dokunuldu: tık sayılmaz
     kaydirU: undefined as undefined | { u: number; v: number },
@@ -441,6 +446,17 @@ export function MacEkrani({ gonder, dinleyici, bagli, geri, yenidenBaglan }: Pro
         if (jest.mod !== 'uc') { jest.uc0 = orta(t); jest.uc = jest.uc0; }
         jest.mod = 'uc';
       } else if (n === 2 && jest.mod !== 'uc') {
+        if (jest.mod !== 'iki') {
+          // iki parmak (neredeyse) aynı anda değdi: hareketsiz kalkarsa sağ tık
+          jest.ikiTik = jest.mod === 'bos' || (jest.mod === 'tek' && !jest.uzunOldu);
+          const ilk = jest.tikBekleyen;
+          if (ilk && !jest.tikZ) {   // ilk parmak bekleyen dokunuşun zamanlayıcısını durdurmuştu: o tık olarak gitsin
+            jest.tikBekleyen = null;
+            girdiYolla({ k: 'tik', u: ilk.u, v: ilk.v, n: 1 });
+          }
+          jest.ikiT0 = Date.now();
+          jest.ikiNokta = orta(t);
+        } else jest.ikiTik = false;   // parmaklardan biri kalkıp yeniden değdi: dokunuş değil
         if (jest.mod === 'surukle') surukleBirak(jest.son);
         uzunIptal();
         ikiBaslat(t);       // ikinci parmak geldi ya da üçten ikiye inmedi: yeni taban
@@ -463,14 +479,17 @@ export function MacEkrani({ gonder, dinleyici, bagli, geri, yenidenBaglan }: Pro
           const e = esle(jest.bas.x, jest.bas.y);
           if (!e.ici) return;
           const onceki = jest.tikBekleyen;
-          if (onceki) {   // bekleyen ilk dokunuş tık olarak gitsin, sonra sağ tık
-            jest.tikBekleyen = null; if (jest.tikZ) clearTimeout(jest.tikZ); jest.tikZ = undefined;
+          jest.tikBekleyen = null; if (jest.tikZ) clearTimeout(jest.tikZ); jest.tikZ = undefined;
+          if (onceki && !jest.suruklemeAdayi) {   // uzaktaki bekleyen ilk dokunuş tık olarak gitsin, sonra bas
             girdiYolla({ k: 'tik', u: onceki.u, v: onceki.v, n: 1 });
           }
+          // basılı tutma: sol tuş Mac'te basılı kalır; parmak kaydıkça sürüklenir, kalkınca bırakılır
           jest.uzunOldu = true;
+          jest.mod = 'surukle';
+          jest.sonSurukle = 0;
           Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
           isaretle(e.lx, e.ly, '#f59e0b');
-          girdiYolla({ k: 'sag', u: e.u, v: e.v });
+          girdiYolla({ k: 'surukle', faz: 'bas', u: e.u, v: e.v });
         }, UZUN_BASMA_MS);
       }
     },
@@ -488,6 +507,7 @@ export function MacEkrani({ gonder, dinleyici, bagli, geri, yenidenBaglan }: Pro
           jest.ikiAlt = 'gorunum';
           return;
         }
+        if (jest.ikiTik && (Math.abs(d - jest.d0) > 12 || Math.hypot(m.x - jest.m0.x, m.y - jest.m0.y) > 10)) jest.ikiTik = false;
         if (!jest.ikiAlt) {
           if (Math.abs(d - jest.d0) > 18) jest.ikiAlt = 'gorunum';
           else if (Math.hypot(m.x - jest.m0.x, m.y - jest.m0.y) > 12) {
@@ -556,7 +576,7 @@ export function MacEkrani({ gonder, dinleyici, bagli, geri, yenidenBaglan }: Pro
       }
       if (jest.mod === 'surukle') {
         const simdi = Date.now();
-        if (simdi - jest.sonSurukle < 33) return;
+        if (simdi - jest.sonSurukle < 16) return;   // ~60/sn; Mac tarafı aradaki boşluğu da doldurur
         jest.sonSurukle = simdi;
         const e = esle(p.x, p.y);
         girdiYolla({ k: 'surukle', faz: 'hareket', u: e.u, v: e.v });
@@ -573,6 +593,16 @@ export function MacEkrani({ gonder, dinleyici, bagli, geri, yenidenBaglan }: Pro
         return;
       }
       if (iptal) return;
+      if (mod === 'iki') {
+        if (!jest.ikiTik || Date.now() - jest.ikiT0 > IKI_DOKUNUS_MS) return;
+        jest.ikiTik = false;
+        const e = esle(jest.ikiNokta.x, jest.ikiNokta.y);
+        if (!e.ici) return;
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+        isaretle(e.lx, e.ly, '#f59e0b');
+        girdiYolla({ k: 'sag', u: e.u, v: e.v });
+        return;
+      }
       if (mod === 'uc') {
         const dx = jest.uc.x - jest.uc0.x, dy = jest.uc.y - jest.uc0.y;
         if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) {
@@ -750,7 +780,7 @@ export function MacEkrani({ gonder, dinleyici, bagli, geri, yenidenBaglan }: Pro
         {!!bilgiYazi && <View style={st.rozet} pointerEvents="none"><Text style={st.rozetYazi}>{bilgiYazi}</Text></View>}
         {ipucu && kareVar && (
           <View style={st.ipucu} pointerEvents="none">
-            <Text style={st.ipucuYazi}>Dokun: tık · Uzun bas: sağ tık · İki kez: çift tık · Sürükle: kaydır{'\n'}Dokun + dokunup sürükle: taşı · İki parmak: yakınlaştır · Üç parmak: masaüstü</Text>
+            <Text style={st.ipucuYazi}>Dokun: tık · İki kez: çift tık · İki parmakla dokun: sağ tık · Sürükle: kaydır{'\n'}Basılı tut + sürükle: taşı · İki parmak: yakınlaştır · Üç parmak: masaüstü</Text>
           </View>
         )}
       </View>
