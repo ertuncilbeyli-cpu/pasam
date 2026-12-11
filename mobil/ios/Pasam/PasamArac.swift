@@ -45,7 +45,7 @@ final class PasamArac: NSObject {
   private var onayBekci: Task<Void, Never>?
 
   private var calici: AVAudioPlayer?
-  private var uyariCalici: AVAudioPlayer?   // "Dinliyorum" / "İlgileniyorum" (Paşam'ın sesiyle, uygulamada hazır)
+  private var uyariCalici: AVAudioPlayer?   // dinleme başı (yükselen) / gönderim sonu (alçalan) kısa zil sesleri; konuşma yok
   private var uyaridanSonra: (() -> Void)?
   private var sesKuyrugu: [Data] = []
   private let okuyucu = AVSpeechSynthesizer()
@@ -344,7 +344,7 @@ final class PasamArac: NSObject {
     guard aktif, durum == "dinliyor" else { return false }
     let simdi = Date()
     if let u = uyariCalici {
-      // "Dinliyorum" sesi ~1 sn sürer; bitti haberi gelmediyse (ses kesintisi, yol değişimi) kayda geç
+      // Dinleme zili ~0,4 sn sürer; bitti haberi gelmediyse (ses kesintisi, yol değişimi) kayda geç
       let sure = simdi.timeIntervalSince(uyariBas)
       if sure > 4 || (!u.isPlaying && sure > 1.5) {
         NSLog("[PasamArac] bekci: uyari sesi takildi (\(sure) sn)")

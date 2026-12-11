@@ -42,6 +42,7 @@ servis/el-imleci
 *.wav
 *.mp3
 *.m4a
+!mobil/ios/Pasam/arac-*.m4a
 *.mp4
 *.mov
 *.png
