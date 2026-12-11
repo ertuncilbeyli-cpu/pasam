@@ -56,6 +56,8 @@ def build_durumu(e, build):
     if not j.get("data"): return None, None
     ps = j["data"][0]["attributes"].get("processingState")
     bd = next((x for x in j.get("included", []) if x["type"] == "buildBetaDetails"), None)
+    if not bd:  # include bazen boş dönüyor; doğrudan sor
+        bd = api(e, f"/v1/builds/{j['data'][0]['id']}/buildBetaDetail").get("data")
     return ps, (bd or {}).get("attributes", {}).get("internalBuildState")
 
 
