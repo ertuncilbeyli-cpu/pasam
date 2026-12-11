@@ -1,0 +1,12 @@
+{
+ "_aciklama": "Instagram Reels yayın kuyruğu + onay listesi. Bu dosyayı instagram_yayin.json adıyla kopyala. Onay: instagram_yayin.py onayla N. Yalnız onay=true olan, yayınlanmamış en küçük numaralı bölüm paylaşılır.",
+ "canli": false,
+ "hesap": "senin_instagram_kullanici_adin",
+ "son_yayin": null,
+ "azalma_bildirildi": null,
+ "konu_havuzu": ["Telefona dosya gönderme", "Akıllı ev: ışığı kapatmak", "Videoyu kesip dikey yapmak"],
+ "bolumler": [
+  {"no": 1, "ad": "İlk bölüm", "video": "~/Videolar/bolum-01.mp4", "kapak": "~/Videolar/bolum-01-kapak.png",
+   "aciklama": "~/Videolar/bolum-01.md", "onay": false}
+ ]
+}

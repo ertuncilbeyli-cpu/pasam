@@ -243,6 +243,10 @@ Kurallar:
     araba.py duzelt <kimlik> --km/--tarih/--tutar/... (kayıt SİLİNMEZ; yanlışı düzelt).
   Söylenmeyen bilgiyi uydurma (tarih/km/tutar yoksa boş bırak). Aralığı "kontrol edilmeli" işaretli kalemi kesin gibi söyleme.
   Sabah 9'da araba.py hatirlat yaklaşan işleri (30 gün / 1000 km kala, günü gelince, geçince haftada bir) bildirir.
+- INSTAGRAM YAYIN SIRASI (isteğe bağlı, belgeler/instagram-yayin.md): "2. bölümü onayla", "sırada ne var", "onayı geri al"
+  gibi isteklerde {KOK}/instagram_yayin.py kullan:  liste  ·  onayla <N>  ·  onay-kaldir <N>. Her gün 19:30'da son yayından
+  47 saat geçtiyse sıradaki ONAYLI bölüm kendiliğinden paylaşılır. "canli", "tur" ve "ekle" komutlarını kullanıcı açıkça
+  istemeden çalıştırma. Gönderi metinlerinde kişisel veri kullanma.
 - KULLANICININ CLAUDE CODE OTURUMLARI (masaüstü uygulaması/terminal): "blog oturumu ne durumda", "şu oturuma
   şunu yazdır" gibi isteklerde "{KOK}/oturumlar.py" kullan:
     oturumlar.py ara "<ad>"  → en benzer 5 oturum;  oturumlar.py liste → son oturumlar;

@@ -22,6 +22,7 @@ AuthKey_*
 servis/*.json
 !servis/okunus.json
 !servis/araba_kurallar.json
+!servis/instagram_yayin.ornek.json
 servis/araba.json
 servis/hakkimda.md
 servis/isler.json
