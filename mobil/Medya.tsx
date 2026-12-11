@@ -3,7 +3,7 @@
 import { Ikon, IKON_TURUNCU, type IkonAd } from './Ikon';
 import { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, Dimensions, FlatList, Image, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View,
+  ActivityIndicator, Dimensions, FlatList, Image, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Directory, File, Paths } from 'expo-file-system';
@@ -11,6 +11,7 @@ import * as Sharing from 'expo-sharing';
 import { Asset as GaleriOgesi, requestPermissionsAsync } from 'expo-media-library';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { T } from './tema';
+import { Alert, Toast } from './Katman';
 
 export type MedyaOge = {
   id: string; ad: string; tur: 'resim' | 'video' | 'ses' | 'dosya'; mime?: string; boyut?: number;
@@ -270,7 +271,7 @@ function Galeri({ oge, liste, ws, kapat }: { oge: MedyaOge; liste?: MedyaOge[]; 
       const f = await indir(ws, simdiki);
       await GaleriOgesi.create(f.uri);
       setIsleniyor(null);
-      Alert.alert('Kaydedildi', 'Fotoğraflar uygulamasında.');
+      Toast.goster('Fotoğraflar uygulamasına kaydedildi');
     } catch (e: any) { setIsleniyor(null); Alert.alert('Kaydedilemedi', String(e?.message ?? e)); }
   };
 

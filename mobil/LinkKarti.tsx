@@ -1,10 +1,11 @@
 // Sohbetteki bağlantı önizleme kartı (WhatsApp gibi): görsel, başlık, açıklama, alan adı.
 // Veriyi Mac'teki servis çeker ve önbellekler (/medya/link?url=…); görsel de servisten gelir (/medya/link_gorsel/<anahtar>).
 import { useEffect, useState } from 'react';
-import { Alert, Image, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { medyaAdresi } from './Medya';
 import { T } from './tema';
+import { Alert } from './Katman';
 
 export type LinkOnizleme = {
   url: string; alan?: string; baslik?: string; aciklama?: string; site?: string; gorsel?: string; hata?: string;

@@ -810,7 +810,7 @@ export function MacEkrani({ gonder, dinleyici, bagli, geri, yenidenBaglan }: Pro
         </View>
       )}
       <TextInput ref={girdi} style={st.gizliGirdi} autoCorrect={false} autoCapitalize="none" spellCheck={false} autoComplete="off"
-        keyboardAppearance="dark" returnKeyType="default" submitBehavior="submit" caretHidden
+        keyboardAppearance="light" returnKeyType="default" submitBehavior="submit" caretHidden
         onChangeText={metinDegisti}
         onKeyPress={(e) => { if (e.nativeEvent.key === 'Backspace' && onceki.current.length === 0) girdiYolla({ k: 'tus', ad: 'sil' }); }}
         onSubmitEditing={() => { girdiYolla({ k: 'tus', ad: 'enter' }); kutuyuTemizle(); }}

@@ -6,7 +6,9 @@ import AppIntents
 import SwiftUI
 import WidgetKit
 
-private let turuncu = Color(red: 1.0, green: 0.62, blue: 0.2)
+// Açık kağıt teması (mobil/tema.ts ile aynı)
+private let turuncu = Color(red: 0.953, green: 0.388, blue: 0.094)
+private let murekkep = Color(red: 0.165, green: 0.133, blue: 0.118)
 
 // MARK: veri
 struct PasamDurum: Codable {
@@ -214,13 +216,13 @@ struct PasamDurumGorunum: View {
         Text("Paşam").font(.headline).foregroundStyle(turuncu)
         Spacer(minLength: 0)
       }
-      Text(g.veri?.durumYazisi ?? "Bağlantı yok").font(.subheadline.bold()).foregroundStyle(.white).lineLimit(2)
+      Text(g.veri?.durumYazisi ?? "Bağlantı yok").font(.subheadline.bold()).foregroundStyle(murekkep).lineLimit(2)
       Spacer(minLength: 0)
       if let d = g.veri {
         OlcuCubugu(ad: "CPU", deger: d.cpu, simge: "cpu")
         OlcuCubugu(ad: "Bellek", deger: d.bellek, simge: "memorychip")
         if let disk = d.disk, disk >= 0 {
-          Label("\(disk) GB boş", systemImage: "internaldrive").font(.caption2).foregroundStyle(.white.opacity(0.7))
+          Label("\(disk) GB boş", systemImage: "internaldrive").font(.caption2).foregroundStyle(murekkep.opacity(0.65))
             .labelStyle(SikiEtiket2())
         }
       }
@@ -243,10 +245,10 @@ private struct OlcuCubugu: View {
         Text("%\(deger)").monospacedDigit()
       }
       .font(.caption2)
-      .foregroundStyle(.white.opacity(0.75))
+      .foregroundStyle(murekkep.opacity(0.7))
       GeometryReader { geo in
         ZStack(alignment: .leading) {
-          Capsule().fill(.white.opacity(0.12))
+          Capsule().fill(murekkep.opacity(0.10))
           Capsule().fill(deger >= 85 ? .red : turuncu).frame(width: geo.size.width * CGFloat(min(max(deger, 0), 100)) / 100)
         }
       }
@@ -266,7 +268,7 @@ struct PasamDurumWidget: Widget {
     StaticConfiguration(kind: "com.ornek.pasam.durum", provider: PasamDurumSaglayici()) { g in
       PasamDurumGorunum(g: g)
         .containerBackground(for: .widget) {
-          LinearGradient(colors: [Color(white: 0.11), Color(white: 0.04)], startPoint: .top, endPoint: .bottom)
+          LinearGradient(colors: [Color(red: 0.992, green: 0.984, blue: 0.976), Color(red: 0.965, green: 0.933, blue: 0.898)], startPoint: .top, endPoint: .bottom)
         }
     }
     .configurationDisplayName("Paşam")

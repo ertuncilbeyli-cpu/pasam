@@ -5,7 +5,7 @@ import { ActionSheetIOS, alertPrompt } from './AndroidKatman';   // Android kar�
 import { Ikon, IKON_TURUNCU } from './Ikon';
 import { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, FlatList, Image, Keyboard, Linking, Pressable, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, FlatList, Image, Keyboard, Linking, Pressable, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
@@ -14,6 +14,7 @@ import { File } from 'expo-file-system';
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder, type AudioMode } from 'expo-audio';
 import { MedyaBalon, medyaAdresi, type MedyaOge } from './Medya';
 import { T, golgeStil } from './tema';
+import { Alert } from './Katman';
 
 export type NotDurum = 'bekliyor' | 'yapiliyor' | 'yapildi';
 export type Not = { id: string; metin: string; durum: NotDurum; zaman: number; medya?: MedyaOge | null; kaynak?: string };
@@ -380,7 +381,7 @@ export function NotDefteri({ adres, basliklar, gonder, medyaAc, susturt, sesAyar
           <>
             <Pressable style={st.arti} onPress={ekSec} hitSlop={6} accessibilityLabel="Medya ekle"><Ikon ad="arti" boyut={26} renk={T.metin2} /></Pressable>
             <TextInput style={st.girdi} value={yazi} onChangeText={setYazi} placeholder="Not yaz…"
-              placeholderTextColor={T.metin3} multiline />
+              placeholderTextColor={T.metin3} selectionColor={T.vurgu} keyboardAppearance="light" multiline />
             {yazi.trim() ? (
               <Pressable style={[st.yuvarlak, { backgroundColor: T.vurgu }]} onPress={metinGonder} accessibilityLabel="Notu gönder">
                 <Ikon ad="gonder" boyut={24} renk={T.ustuneMetin} />

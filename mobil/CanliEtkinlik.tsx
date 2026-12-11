@@ -4,7 +4,8 @@
 // Etkinliği Mac'teki servis APNs ile açar/günceller (servis/canli.py); burada yalnız ayar var:
 // seçim Documents/canli.json'da durur, yerel modüle (ios/Pasam/PasamCanli.swift) iletilir, o da servise bildirir.
 import { useEffect, useState } from 'react';
-import { NativeModules, Platform, StyleSheet, Switch, Text, View } from 'react-native';
+import { NativeModules, Platform, StyleSheet, Text, View } from 'react-native';
+import { Anahtar } from './Katman';
 import { File, Paths } from 'expo-file-system';
 import { T, golgeStil } from './tema';
 
@@ -37,7 +38,7 @@ export function CanliAyar() {
           <Text style={s.baslik}>Canlı Etkinlik</Text>
           <Text style={s.alt}>Paşam ya da ajan çalışırken kilit ekranında ve Dynamic Island'da göster</Text>
         </View>
-        <Switch trackColor={{ true: T.vurgu, false: T.yuzey3 }} value={ayar.acik} onValueChange={acikDegistir} accessibilityLabel="Canlı Etkinlik" />
+        <Anahtar value={ayar.acik} onValueChange={acikDegistir} accessibilityLabel="Canlı Etkinlik" />
       </View>
       {ayar.acik && modul.kalici ? (
         <View style={[s.satir, s.ayrac]}>
@@ -45,7 +46,7 @@ export function CanliAyar() {
             <Text style={s.baslik}>Kilit ekranında hep göster</Text>
             <Text style={s.alt}>İş yokken de Mac durumu kartı kalsın. iOS kartı ~8 saatte bir kapatır; Mac açıksa yenisi kendiliğinden gelir.</Text>
           </View>
-          <Switch trackColor={{ true: T.vurgu, false: T.yuzey3 }} value={ayar.kalici} onValueChange={kaliciDegistir} accessibilityLabel="Kilit ekranında hep göster" />
+          <Anahtar value={ayar.kalici} onValueChange={kaliciDegistir} accessibilityLabel="Kilit ekranında hep göster" />
         </View>
       ) : null}
     </View>
