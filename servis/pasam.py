@@ -837,8 +837,8 @@ def kaynak_etiketi(k, sesli):
 # soket kopup yeniden bağlansa da aynı kalır). Yeni oturumda 20 sn sonra koşullar uygunsa servis "[Sistem notu: ...]"
 # turunu CarPlay kaynağıyla açar; Paşam yalnız sorar, "evet" gelirse gunun_ozeti.py + Gmail ile kısa özet verir.
 CARPLAY_OZET_DOSYA = KOK / "carplay_ozet.json"
-CARPLAY_OZET_BEKLE = int(AYAR.get("carplay_ozet_bekle_sn", 20))
-CARPLAY_OZET_ARA = int(AYAR.get("carplay_ozet_ara_sn", 3600))     # son sorudan sonra 1 saat yeniden sorma (patron)
+CARPLAY_OZET_BEKLE = int(AYAR.get("carplay_ozet_bekle_sn", 23))   # bağlandıktan 23 sn sonra (patron, 11 Ara)
+CARPLAY_OZET_ARA = int(AYAR.get("carplay_ozet_ara_sn", 8 * 3600))  # özetten sonra 8 saat yeniden verme (patron, 11 Ara)
 CARPLAY_KOPMA = int(AYAR.get("carplay_kopma_sn", 600))            # ayrılıp 10 dk içinde dönmek aynı yolculuk
 CARPLAY_OZET_GUNLUK = int(AYAR.get("carplay_ozet_gunluk", 3))     # günde en çok bu kadar soru
 carplay_oturumlari = {}   # CarPlay soketi → oturum kimliği
@@ -893,7 +893,7 @@ def carplay_ozet_engel(oturum, baglanma):
     if not carplay_ozet_acik(): return "ayarda kapalı"
     if not any(w in arac_baglantilari for w, o in carplay_oturumlari.items() if o == oturum): return "CarPlay ayrıldı"
     if carplay_ozet["son_mesaj"] >= baglanma: return "patron CarPlay'den zaten konuştu"
-    if carplay_ozet["sorulan"] and simdi - max(carplay_ozet["sorulan"]) < CARPLAY_OZET_ARA: return "son sorudan 1 saat geçmedi"
+    if carplay_ozet["sorulan"] and simdi - max(carplay_ozet["sorulan"]) < CARPLAY_OZET_ARA: return "son özetten 8 saat geçmedi"
     gun_basi = time.mktime(time.localtime(simdi)[:3] + (0, 0, 0, 0, 0, -1))
     if sum(t >= gun_basi for t in carplay_ozet["sorulan"]) >= CARPLAY_OZET_GUNLUK: return "günlük sınır doldu"
     return None
@@ -901,16 +901,16 @@ def carplay_ozet_engel(oturum, baglanma):
 
 def carplay_ozet_notu():
     return (
-        "[Sistem notu: patron arabaya bindi, telefon CarPlay'e bağlandı. Şimdi kendiliğinden TEK kısa soru sor ve dur; "
-        "başka bir şey söyleme, hiçbir araç kullanma, özet OKUMA: \"Patron, günün özetini geçeyim mi?\" "
-        "[[SECENEK: Evet|Hayır]]. Patron evet / özetle / geç derse: \"Bakıyorum patron.\" de, "
-        f"{KOK}/gunun_ozeti.py çalıştır (iş defteri onay bekleyenler, araba bakım uyarıları, not defteri, "
-        "onaya hazır işler); Gmail'de son 24 saatin önemli okunmamış "
+        "[Sistem notu: patron arabaya bindi, telefon CarPlay'e bağlandı. SORU SORMA, doğrudan günün özetine başla "
+        "(patron böyle istedi; istediği an \"dur\" diyerek kesebilir). Önce yalnız \"Günün özeti patron.\" de, "
+        f"{KOK}/gunun_ozeti.py çalıştır (iş defteri onay bekleyenler, araba bakım uyarıları, not defteri, Müzik Dersim "
+        "son 24 saat destek talepleri ve hata raporları, onaya hazır işler); Gmail'de son 24 saatin önemli okunmamış "
         "maillerine (ör. is:unread newer_than:1d category:primary; reklam, bülten, otomatik bildirim hariç) ve bugünkü "
         "takvim davetlerine bak. Hepsini EN FAZLA 4-5 kısa cümlede sesle özetle: önce onay bekleyen ve acil olan, sonra "
-        "bugünkü hatırlatma/takvim, varsa araba uyarısı, önemli mailler. Olmayan kalemi anma; "
+        "bugünkü hatırlatma/takvim, varsa araba uyarısı, Müzik Dersim destek/hata (cevaplanmış talepleri sayma, yalnız "
+        "\"cevap verildi\" de), önemli mailler. Olmayan kalemi anma; "
         "liste, sayı yığını, mail adresi, dosya adı yok; özetin sonunda soru sorma. Bir kaynak okunamazsa uydurma, "
-        "atla. Patron hayır / istemem / sonra derse yalnız \"Peki patron.\" de ve sus. Başka bir şey isterse onu yap.]")
+        "atla. Patron dur / sus / sonra derse yalnız \"Peki patron.\" de ve sus. Başka bir şey isterse onu yap.]")
 
 
 async def _carplay_ozet_sor(oturum, baglanma):
