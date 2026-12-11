@@ -28,6 +28,10 @@ bilgisayarında çalışan açık modeller.
 - 🎬 **Video ve medya:** telefona fotoğraf/video/belge gönderir, telefondan dosya alır; ffmpeg ile keser,
   birleştirir, altyazı ve müzik ekler, dikey yapar, dönüştürür, ekran görüntüsü alır.
 - 📝 **Not defteri, WhatsApp taslağı, uyku/planlı uyanma,** seçenek düğmeli sorular…
+- 🏠 **Akıllı ev (isteğe bağlı):** kurulumda ya da ilk sohbette sorar; TV, priz, ampul gibi cihazlarının markasını
+  ve hangi uygulamayla kullandığını öğrenip en kolay bağlantı yolunu kendisi kurar (Samsung/LG TV ve Hue yerel ağdan,
+  Tuya, eWeLink, SmartThings, Xiaomi, Home Assistant, Apple Ev/Kısayollar…). Sonra "salon ışığını kapat", "TV'nin
+  sesini kıs" demen yeter. Cihaz listesi ve anahtarlar yalnız senin bilgisayarında durur: [belgeler/akilli-ev.md](belgeler/akilli-ev.md)
 - 🧭 **Beynini sen seçersin:** kurulumda Paşam'ın modeli (Sonnet, Opus, Haiku ya da kendi API'n) ve eforu;
   ajanların modelini ise işe göre, az token harcayacak şekilde Paşam kendisi seçer.
 - 📱 **iPhone uygulaması (isteğe bağlı):** sohbet, not defteri, medya arşivi, Mac Ekranı (telefondan Mac'i
@@ -143,6 +147,7 @@ ve medyan korunur).
 | Ekrana bakma, fare/klavye | ✅ | ✅ | — | — |
 | Video araçları (ffmpeg), medya gönderme/alma | ✅ | ✅ | ✅ (alır/gönderir) | ✅ (alır/gönderir) |
 | Planlı uyku ve uyanma | ✅ | ❌ | — | — |
+| Akıllı ev (TV, priz, ampul) | ✅ | ✅ (Kısayollar ve mDNS keşfi hariç) | ✅ (sesle, Mac üzerinden) | ✅ (sesle, bilgisayar üzerinden) |
 | Telefondan Mac Ekranı | ✅ | ❌ (Windows ekranı izlenemez) | ✅ | ✅ |
 | WhatsApp taslağında rehberden numara | ✅ | ❌ | — | — |
 | Kilit ekranında süren durum | — | — | ✅ Canlı Etkinlik | ✅ süren bildirim |
