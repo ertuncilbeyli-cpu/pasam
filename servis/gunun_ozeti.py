@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Günün özeti için yerel kaynakları tek seferde toplar (salt okuma; hiçbir şeye yazmaz).
 
+Kaynaklara Mac Takvim'i (bugünkü etkinlikler) da dahil.
 CarPlay bağlanınca Paşam "günün özetini geçeyim mi?" diye sorar; patron "evet" derse bu betiği çalıştırır,
 çıktıyı Gmail (önemli/okunmamış mailler, bugünkü davetler) ile birleştirip 4-5 kısa cümleyle söyler.
 
@@ -52,7 +53,40 @@ def _hazir():
     return {"sayi": len(l), "adlar": [p.stem for p in l[:4]]}
 
 
-KAYNAKLAR = {"isler": _isler, "araba": _araba, "notlar": _notlar, "hazir": _hazir}
+_TAKVIM_AS = '''
+set bas to current date
+set time of bas to 0
+set son to bas + 1 * days
+set cikti to ""
+tell application "Calendar"
+  repeat with k in calendars
+    set kad to name of k
+    if kad is not "Siri Önerileri" then
+      repeat with e in (every event of k whose start date ≥ bas and start date < son)
+        set s to start date of e
+        set cikti to cikti & (hours of s) & ":" & text -2 thru -1 of ("0" & (minutes of s)) & "|" & (allday event of e) & "|" & (summary of e) & linefeed
+      end repeat
+    end if
+  end repeat
+end tell
+return cikti
+'''
+
+
+def _takvim():
+    import subprocess
+    r = subprocess.run(["osascript", "-e", _TAKVIM_AS], capture_output=True, text=True, timeout=10)
+    if r.returncode: raise RuntimeError("osascript")
+    l = []
+    for sat in r.stdout.splitlines():
+        p = sat.split("|", 2)
+        if len(p) == 3 and p[2].strip():
+            l.append(("tüm gün" if p[1] == "true" else p[0]) + " " + p[2].strip()[:80])
+    l = sorted(set(l), key=lambda x: (x[0] != "t", x.zfill(90)))
+    return {"sayi": len(l), "etkinlik": l[:6]}
+
+
+KAYNAKLAR = {"takvim": _takvim, "isler": _isler, "araba": _araba, "notlar": _notlar, "hazir": _hazir}
 
 
 def topla(zaman_asimi=12):
@@ -72,6 +106,12 @@ def topla(zaman_asimi=12):
 
 def metin(s):
     out = []
+    k = s["takvim"]
+    if "hata" in k: out.append("Takvim okunamadı.")
+    elif k["sayi"]:
+        out.append(f"Bugünkü takvim: {k['sayi']} etkinlik.")
+        for x in k["etkinlik"]: out.append(f"  {x}")
+    else: out.append("Bugün takvimde etkinlik yok.")
     i = s["isler"]
     if "hata" in i: out.append("İş defteri okunamadı.")
     else:
