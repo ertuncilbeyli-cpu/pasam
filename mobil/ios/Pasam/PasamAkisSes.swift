@@ -26,6 +26,14 @@ final class PasamAkisCalar {
   }
 
   private let q = DispatchQueue(label: "pasam.akis-ses")
+  /// yankı süzgeci: kaydedici, oynatıcı çalarken mikrofon örneklerini susturur (Paşam'ın sesi kayda karışmasın).
+  /// Başka kuyruktan okunur; kilitle korunur.
+  private let durumKilidi = NSLock()
+  private var _sesVar = false
+  var sesVar: Bool { durumKilidi.lock(); defer { durumKilidi.unlock() }; return _sesVar }
+  private var caliyor = false {
+    didSet { durumKilidi.lock(); _sesVar = caliyor; durumKilidi.unlock() }
+  }
   private let motor = AVAudioEngine()
   private let oynatici = AVAudioPlayerNode()
   private var bicim: AVAudioFormat?
@@ -37,7 +45,6 @@ final class PasamAkisCalar {
   private var baslangiclar: [Int: [String]] = [:]   // parça no → o parçayla başlayan cümlenin yazıları
   private var cumleBitti = true
   private var sonParca = Date.distantPast
-  private var caliyor = false
 
   func ekle(veri: String, nesil: Double, sr: Double, son: Bool, metinler: [String]?) {
     q.async { self._ekle(veri: veri, nesil: nesil, sr: sr, son: son, metinler: metinler) }
@@ -158,6 +165,7 @@ final class PasamAkisKaydedici {
   private var pencere: [Float] = []
   private var tepe: Float = -120, ilkTepe: Float = -120, seviyeDb: Float = -120
   private var konustuMu = false, bitsin = false
+  private var yankiVardi = false
   var sessizEsik = 1.0
 
   func basla() throws -> Bool {
@@ -203,11 +211,20 @@ final class PasamAkisKaydedici {
     }
     let n = Int(cikis.frameLength)
     guard hata == nil, n > 0, let k = cikis.floatChannelData?[0] else { return }
+    // yankı süzgeci: Paşam'ın sesi çalıyorsa (kayıt başlarken susturulmadan yetişen parça) mikrofon sessiz sayılır;
+    // konuşma bitti ölçümü de bu sürede ilerlemez (sessizlik sanıp erken göndermesin)
+    let yanki = PasamAkisCalar.ortak.sesVar
+    if yanki {
+      for i in 0..<n { k[i] = 0 }
+      if !yankiVardi { NSLog("[PasamAkisKayit] Paşam konuşuyor: mikrofon susturuldu") }
+    }
+    yankiVardi = yanki
     try? dosya?.write(from: cikis)
     var ham = [Int16](repeating: 0, count: n)
     for i in 0..<n {
       let v = max(-1, min(1, k[i]))
       ham[i] = Int16(v * 32767)
+      if yanki { continue }
       kare.append(v)
       if kare.count >= 1600 { olc(); kare.removeAll(keepingCapacity: true) }
     }

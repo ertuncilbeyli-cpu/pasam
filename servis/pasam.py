@@ -64,6 +64,7 @@ import link_onizleme   # sohbetteki bağlantıların önizleme kartı (og: etike
 import canli       # telefonda Canlı Etkinlik (kilit ekranı + Dynamic Island), APNs liveactivity
 import isler       # iş defteri (isler.py): ajan başlangıç/bitişleri otomatik yazılır
 import hakkimda    # kalıcı kullanıcı hafızası (hakkimda.md): sistem istemine yüklenir
+import yanki       # yankı süzgeci: Paşam'ın kendi sesi kullanıcı mesajına karışırsa ayıklanır
 OKUYAN_SUNUCU = {"claude_ai_Gmail", "claude_ai_Google_Drive", "claude_ai_Claude_Docs"}
 OKUYAN_MCP = re.compile(r"^(get_message|get_thread|get_draft|list_labels|list_drafts|search_threads|search_files|read_file_content|"
                         r"get_file_metadata|list_recent_files|list_shared_drives|read|query|guide)$")
@@ -1361,6 +1362,7 @@ class Konusucu:
         metin = sesli_metin(metin)
         if metin:
             self._say(1)
+            yanki.kaydet(gorunen or metin)   # yankı süzgeci: bu cümle mikrofona karışırsa kullanıcı mesajından ayıklanır
             self.kuyruk.put((self.nesil, metin, hizli, hedef or (self.hedef if not hizli else "mac"), gorunen, ilk, zorla))
 
     def sus(self):
@@ -1927,6 +1929,21 @@ class Beyin:
         asyncio.create_task(bekci())
         return True
 
+    def isit(self):
+        """Akışlı dinleme: kullanıcı konuşurken cevap üretmeden hazırlan. claude süreci kapalıysa (iptalle öldü,
+        ilk açılış, araç değişikliği) şimdi --resume ile açılır: soğuk açılış + oturum yükleme (~2-3 sn) kullanıcı
+        konuşurken biter, mesaj gelince doğrudan yazılır. Süreç zaten açıksa ya da tur sürüyorsa bir şey yapmaz."""
+        if self.arka is not None or self.kilit.locked(): return False
+        if self.surec and self.surec.returncode is None: return False
+        if getattr(self, "_isinma", None) and not self._isinma.done(): return False
+        t0 = time.time()
+
+        async def ac():
+            await self.baslat()
+            print(f"akışlı dinleme: claude süreci önceden açıldı ({time.time() - t0:.2f} sn)", flush=True)
+        self._isinma = asyncio.create_task(ac())
+        return True
+
     def _oldur(self):
         if self.surec and self.surec.returncode is None:
             try: self.surec.kill()
@@ -2036,6 +2053,10 @@ class Beyin:
         self._durum("dusunuyor")
         self._islem(True)
         sesli_tur = lambda: self.ses_kapali_tur != benim   # kullanıcı bu turun sesini durdurduysa kalan cümleler okunmaz
+        isinma = getattr(self, "_isinma", None)
+        if isinma and not isinma.done():
+            try: await isinma   # akışlı dinleme sırasında başlatılan süreç: yeniden açma, hazır olmasını bekle
+            except Exception: traceback.print_exc()
         if not self.surec or self.surec.returncode is not None:
             await self.baslat()
         q, surec = self.olaylar, self.surec
@@ -2566,9 +2587,24 @@ def ses_dosyasindan(veri_b64, uzanti="m4a"):
     return np.frombuffer(r.stdout, "<f4").copy() if r.returncode == 0 else np.zeros(0, np.float32)
 
 
+def yanki_suz(metin, nereden=""):
+    """Paşam'ın kendi sesi kayda karıştıysa (son okunan cümlelerle örtüşen baş/son) ayıkla."""
+    try:
+        temiz, ayiklanan = yanki.ayikla(metin)
+    except Exception:
+        traceback.print_exc(); return metin
+    if ayiklanan:
+        print(f"yankı ayıklandı{(' (' + nereden + ')') if nereden else ''}: {ayiklanan[:120]!r}", flush=True)
+    return temiz
+
+
 async def sesten_mesaj(ws, m, gid, telefon, kaynak, cevir):
     """Telefon/CarPlay sesli mesajı: onay ver, yazıya çevir (cevir() → metin), Paşam'a sor ya da sıraya koy."""
     k = kaynak_bul(m, ws, telefon)
+    _cevir = cevir
+
+    async def cevir():
+        return yanki_suz(await _cevir(), k)
     if gid: kimlik_kaydet(gid, "alindi"); await onayla(ws, gid, "alindi")
     if mesgul_mu():
         # Paşam meşgul: durumu bozmadan yazıya çevir, sıraya koy
@@ -2680,6 +2716,19 @@ class AkisKayit:
         return metin
 
 
+def akis_hazirlik(k):
+    """Akışlı dinleme: kullanıcı konuşmaya başladı. Cevap üretilmez, yalnız hazırlanılır:
+    - Paşam'ın o an çalan sesi susar (telefon kendi sesini kesti; Mac hoparlörü de kayda karışmasın),
+    - claude süreci kapalıysa şimdi açılır (Beyin.isit): mesaj gelince soğuk açılış beklenmez."""
+    # süren bir turun sesine dokunma: telefon o turun kalanını zaten susturdu (nesil değişirse yeniden çalardı)
+    if (not beyin.kilit.locked() or beyin.ses_bekliyor) and (durum["ad"] == "konusuyor" or not konusucu.bos_mu()):
+        konusucu.sus()
+        if durum["ad"] == "konusuyor" and not beyin.kilit.locked(): durum_ayarla("bekliyor")
+    if AYAR.get("akisli_dinleme", True):
+        try: beyin.isit()
+        except Exception: traceback.print_exc()
+
+
 def akis_parca(ws, m):
     kimlik = str(m["akis"])[:64]
     k = akis_kayitlari.get(kimlik)
@@ -2689,6 +2738,7 @@ def akis_parca(ws, m):
             x.bitti = True; akis_kayitlari.pop(x.kimlik, None)
         k = akis_kayitlari[kimlik] = AkisKayit(kimlik, ws)
         asyncio.create_task(k.dongu())
+        akis_hazirlik(k)
     k.ws = ws   # telefon yeniden bağlandıysa ara metin yeni sokete gitsin
     k.ekle(m.get("sira", len(k.parcalar)), m["veri"])
 
@@ -2793,7 +2843,7 @@ async def baglanti(ws, telefon=False):
                     gonder(tip="hata", metin="Mikrofon açılamadı. Sistem Ayarları > Gizlilik > Mikrofon'da Paşam açık mı?"); durum_ayarla("bekliyor")
             elif tip == "dinle_bitir" and durum["ad"] == "dinliyor":
                 ses = dinleyici.bitir(); durum_ayarla("yaziya_ceviriyor")
-                metin = await asyncio.to_thread(yaziya_cevir, ses)
+                metin = yanki_suz(await asyncio.to_thread(yaziya_cevir, ses), "mac")
                 if metin:
                     kullanici_mesaji(metin, "mac", "mac", sesli=True)
                 else:

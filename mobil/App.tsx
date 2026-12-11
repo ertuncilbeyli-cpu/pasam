@@ -889,16 +889,19 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
       case 'ses_uretim': setUretilenMetin(typeof o.metin === 'string' && o.metin.trim() ? o.metin.trim() : null); break;
       case 'ses':
         if (sesKapaliRef.current) break;   // kullanıcı bu mesajın sesini durdurdu: yolda kalan parça çalmasın
+        // yankı: kullanıcı konuşurken Paşam'ın sesi çalmasın (mikrofona karışıp mesajın sonuna ekleniyordu)
+        if (kayitAsama.current === 'kayitta') { ses.bittiBildir(); break; }
         if (videoDurumu.engelli() && !okunanRef.current) { ses.bittiBildir(); break; }   // video izlenirken otomatik ses yok
         if (o.veri) ses.ekle(o.veri, o.bicim, o.metinler, o.sure);
         break;
       case 'ses_parca':   // akışlı ses (yalnız akis yeteneği bildiren sürümlere gelir)
         if (sesKapaliRef.current) break;
+        if (kayitAsama.current === 'kayitta') { if (o.son) ses.bittiBildir(); break; }   // yankı: kayıt sürerken çalma
         if (videoDurumu.engelli() && !okunanRef.current) { if (o.son) ses.bittiBildir(); break; }
         ses.akisEkle(o);
         break;
       case 'konus':
-        if (sesKapaliRef.current || (videoDurumu.engelli() && !okunanRef.current)) { ses.bittiBildir(); break; }
+        if (sesKapaliRef.current || kayitAsama.current === 'kayitta' || (videoDurumu.engelli() && !okunanRef.current)) { ses.bittiBildir(); break; }
         if (o.metin) ses.konus(o.metin);
         break;
       case 'okuma_bitti': setOkunanId((x) => (x === o.id ? null : x)); break;
