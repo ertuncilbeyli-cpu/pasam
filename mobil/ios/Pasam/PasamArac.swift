@@ -21,6 +21,7 @@ final class PasamArac: NSObject {
   private var oturum: URLSession?
   private var bagli = false
   private var aktif = false                 // CarPlay ekranı bağlı mı
+  private var aracOturumu = ""              // CarPlay sahnesi başına bir kimlik: soket kopup bağlansa da aynı kalır
   private var servisDurumu = "bekliyor"
   private var yenidenDene: Task<Void, Never>?
 
@@ -52,6 +53,7 @@ final class PasamArac: NSObject {
   // MARK: yaşam döngüsü
   func basla() {
     aktif = true
+    aracOturumu = UUID().uuidString   // servis yeni CarPlay oturumunu bundan anlar (günün özeti sorusu)
     sesOturumu()
     baglan()
   }
@@ -130,7 +132,7 @@ final class PasamArac: NSObject {
     ws = t
     t.resume()
     gonder(["tip": "yetenek", "wav": true, "iphone_sesi": true])
-    gonder(["tip": "arac", "acik": true])
+    gonder(["tip": "arac", "acik": true, "oturum": aracOturumu])
     gonder(["tip": "uygulama_durumu", "onde": true])
     oku(t)
   }
@@ -210,6 +212,9 @@ final class PasamArac: NSObject {
       // servis cevabın karşılık bekleyip beklemediğini söyler (soru / seçenek): bekliyorsa cevap bitince dinle,
       // beklemiyorsa "Konuş" düğmesine dön. Alan yoksa (eski servis) eski davranış: dinle.
       if let bekleniyor = m["cevap_bekleniyor"] as? Bool, !bekleniyor { sonrakiTurDinle = false }
+    case "arac_dinle":
+      // servisin kendiliğinden sorduğu soru (CarPlay'e binince "günün özetini geçeyim mi?"): cevap bitince dinle
+      if kaydedici == nil { sonrakiTurDinle = true }
     case "sohbetler":
       sohbetler = m["liste"] as? [[String: Any]] ?? []
       sohbetlerDegisti?()

@@ -788,6 +788,109 @@ def kaynak_etiketi(k, sesli):
     return f"[Kaynak: {KAYNAK_ADLARI.get(k, k)}, {'sesli' if sesli else 'yazılı'}]"
 
 
+# ---------------- CarPlay bağlanınca "günün özetini geçeyim mi?" (11 Ara 2026) ----------------
+# CarPlay sahnesi açılınca PasamArac {"tip":"arac","acik":true,"oturum":<kimlik>} der (oturum: sahne başına bir kez;
+# soket kopup yeniden bağlansa da aynı kalır). Yeni oturumda 20 sn sonra koşullar uygunsa servis "[Sistem notu: ...]"
+# turunu CarPlay kaynağıyla açar; Paşam yalnız sorar, "evet" gelirse gunun_ozeti.py + Gmail ile kısa özet verir.
+CARPLAY_OZET_DOSYA = KOK / "carplay_ozet.json"
+CARPLAY_OZET_BEKLE = int(AYAR.get("carplay_ozet_bekle_sn", 20))
+CARPLAY_OZET_ARA = int(AYAR.get("carplay_ozet_ara_sn", 3600))     # son sorudan sonra 1 saat yeniden sorma (patron)
+CARPLAY_KOPMA = int(AYAR.get("carplay_kopma_sn", 600))            # ayrılıp 10 dk içinde dönmek aynı yolculuk
+CARPLAY_OZET_GUNLUK = int(AYAR.get("carplay_ozet_gunluk", 3))     # günde en çok bu kadar soru
+carplay_oturumlari = {}   # CarPlay soketi → oturum kimliği
+try: carplay_ozet = {"sorulan": [], "son_ayrilma": 0, "son_oturum": None, **json.loads(CARPLAY_OZET_DOSYA.read_text())}
+except Exception: carplay_ozet = {"sorulan": [], "son_ayrilma": 0, "son_oturum": None}
+carplay_ozet["son_mesaj"] = 0   # CarPlay'den son kullanıcı mesajı (bağlanınca patron kendi konuştuysa sorma)
+
+
+def carplay_ozet_kaydet():
+    try:
+        carplay_ozet["sorulan"] = [t for t in carplay_ozet["sorulan"] if time.time() - t < 3 * 86400]
+        CARPLAY_OZET_DOSYA.write_text(json.dumps({k: v for k, v in carplay_ozet.items() if k != "son_mesaj"}))
+    except Exception: traceback.print_exc()
+
+
+def carplay_ozet_acik():
+    return bool(AYAR.get("carplay_ozet", True))
+
+
+def carplay_ozet_ayarla(acik):
+    """Telefondaki anahtar: ayar.json'a yazılır (dosyanın güncel hâli okunup yalnız bu alan değişir)."""
+    AYAR["carplay_ozet"] = bool(acik)
+    yol = KOK / "ayar.json"
+    try:
+        d = json.loads(yol.read_text()) if yol.exists() else {}
+        d["carplay_ozet"] = bool(acik)
+        gecici = yol.with_suffix(".json.tmp")
+        gecici.write_text(json.dumps(d, ensure_ascii=False, indent=2)); gecici.replace(yol)
+    except Exception: traceback.print_exc()
+
+
+def carplay_baglandi(ws, oturum):
+    oturum = str(oturum or "")[:64] or f"ws-{id(ws)}"   # eski uygulama oturum yollamaz: soket başına
+    carplay_oturumlari[ws] = oturum
+    if oturum == carplay_ozet.get("son_oturum"): return   # aynı CarPlay oturumunda soket yeniden bağlandı
+    simdi = time.time()
+    baska_bagli = any(w is not ws for w in arac_baglantilari)
+    carplay_ozet["son_oturum"] = oturum; carplay_ozet_kaydet()
+    if baska_bagli or (carplay_ozet.get("son_ayrilma") and simdi - carplay_ozet["son_ayrilma"] < CARPLAY_KOPMA):
+        print("[carplay_ozet] kısa kopma / süren yolculuk: sorulmayacak", flush=True); return
+    asyncio.create_task(_carplay_ozet_sor(oturum, simdi))
+
+
+def carplay_ayrildi(ws):
+    if ws in arac_baglantilari or ws in carplay_oturumlari:
+        carplay_ozet["son_ayrilma"] = time.time(); carplay_ozet_kaydet()
+    carplay_oturumlari.pop(ws, None)
+
+
+def carplay_ozet_engel(oturum, baglanma):
+    simdi = time.time()
+    if not carplay_ozet_acik(): return "ayarda kapalı"
+    if not any(w in arac_baglantilari for w, o in carplay_oturumlari.items() if o == oturum): return "CarPlay ayrıldı"
+    if carplay_ozet["son_mesaj"] >= baglanma: return "patron CarPlay'den zaten konuştu"
+    if carplay_ozet["sorulan"] and simdi - max(carplay_ozet["sorulan"]) < CARPLAY_OZET_ARA: return "son sorudan 1 saat geçmedi"
+    gun_basi = time.mktime(time.localtime(simdi)[:3] + (0, 0, 0, 0, 0, -1))
+    if sum(t >= gun_basi for t in carplay_ozet["sorulan"]) >= CARPLAY_OZET_GUNLUK: return "günlük sınır doldu"
+    return None
+
+
+def carplay_ozet_notu():
+    return (
+        "[Sistem notu: patron arabaya bindi, telefon CarPlay'e bağlandı. Şimdi kendiliğinden TEK kısa soru sor ve dur; "
+        "başka bir şey söyleme, hiçbir araç kullanma, özet OKUMA: \"Patron, günün özetini geçeyim mi?\" "
+        "[[SECENEK: Evet|Hayır]]. Patron evet / özetle / geç derse: \"Bakıyorum patron.\" de, "
+        f"{KOK}/gunun_ozeti.py çalıştır (iş defteri onay bekleyenler, araba bakım uyarıları, not defteri, "
+        "onaya hazır işler); Gmail'de son 24 saatin önemli okunmamış "
+        "maillerine (ör. is:unread newer_than:1d category:primary; reklam, bülten, otomatik bildirim hariç) ve bugünkü "
+        "takvim davetlerine bak. Hepsini EN FAZLA 4-5 kısa cümlede sesle özetle: önce onay bekleyen ve acil olan, sonra "
+        "bugünkü hatırlatma/takvim, varsa araba uyarısı, önemli mailler. Olmayan kalemi anma; "
+        "liste, sayı yığını, mail adresi, dosya adı yok; özetin sonunda soru sorma. Bir kaynak okunamazsa uydurma, "
+        "atla. Patron hayır / istemem / sonra derse yalnız \"Peki patron.\" de ve sus. Başka bir şey isterse onu yap.]")
+
+
+async def _carplay_ozet_sor(oturum, baglanma):
+    try:
+        await asyncio.sleep(CARPLAY_OZET_BEKLE)
+        for _ in range(90):   # Paşam meşgulse (patron konuşuyor, tur sürüyor) en çok 90 sn bekle
+            neden = carplay_ozet_engel(oturum, baglanma)
+            if neden: print(f"[carplay_ozet] sorulmadı: {neden}", flush=True); return
+            if durum["ad"] == "bekliyor" and not beyin.kilit.locked() and not sira and not baslatilan[0] \
+                    and konusucu.bos_mu():
+                break
+            await asyncio.sleep(1)
+        else:
+            print("[carplay_ozet] sorulmadı: Paşam meşgul", flush=True); return
+        carplay_ozet["sorulan"].append(time.time()); carplay_ozet_kaydet()
+        print("[carplay_ozet] soruluyor", flush=True)
+        # CarPlay soru bitince kendiliğinden dinlesin (normalde yalnız patronun kaydından sonra dinler)
+        for w, o in list(carplay_oturumlari.items()):
+            if o == oturum and w in arac_baglantilari: asyncio.create_task(_gonder(w, json.dumps({"tip": "arac_dinle"})))
+        await beyin.sor(carplay_ozet_notu(), kaynak="telefon", etiket=kaynak_etiketi("carplay", True))
+    except Exception:
+        traceback.print_exc()
+
+
 sira = []          # Paşam meşgulken gelen kullanıcı mesajları; sırayla işlenir (sira_isle)
 baslatilan = [0]   # sorulmak üzere görev açılmış ama kilidi henüz almamış mesaj (aynı anda iki mesaj birbirini kesmesin)
 SIRA_SINIR = 20
@@ -814,6 +917,7 @@ def kullanici_mesaji(metin, k, hedef, sesli, ekler=(), sirala=False, gid=None):
     gid: istemcinin verdiği mesaj kimliği ('kullanici' / 'sira' yayınlarında geri gider, telefon balonunu eşler).
     Dönüş: "basladi" | "sirada" | "dolu"."""
     ekler = list(ekler)
+    if k == "carplay": carplay_ozet["son_mesaj"] = time.time()   # patron arabada kendi konuştu: özet sorusu araya girmesin
     notlar_ = [f"[Kullanıcı telefondan dosya ekledi: {o['ad']} ({o['tur']}, {o['boyut'] // 1024} KB). Tam yolu: {o['yol']}]"
                for o in ekler]
     is_ = {"id": os.urandom(5).hex(), "metin": metin, "gorunen": (metin if metin else "") +
@@ -2216,6 +2320,7 @@ async def telefon_baglanti(ws):
     except websockets.exceptions.ConnectionClosed:
         pass   # baglanti() zaten tek satır yazdı; websockets "connection handler failed" traceback'i basmasın
     finally:
+        carplay_ayrildi(ws)
         telefonlar.discard(ws); telefon_onde.pop(ws, None); telefon_yetenek.pop(ws, None); arac_baglantilari.discard(ws)
         await mac_ekran.durdur(ws, bildir=False)   # telefon koptu: Mac Ekranı akışı da dursun
 
@@ -2259,6 +2364,7 @@ async def baglanti(ws, telefon=False):
         await ws.send(json.dumps({"tip": "islem", "acik": islem_durumu["acik"]}))
         if kota: await ws.send(json.dumps({"tip": "kota", **kota}))
         await ws.send(json.dumps({"tip": "sessiz", "acik": SESSIZ[kaynak]}))
+        if telefon: await ws.send(json.dumps({"tip": "carplay_ozet", "acik": carplay_ozet_acik()}))
         await ws.send(json.dumps({"tip": "sira", "liste": sira_disari()}, ensure_ascii=False))
         if son_secenekler and durum["ad"] in ("bekliyor", "konusuyor"):   # seçenekler ses sürerken de geçerli
             await ws.send(json.dumps({"tip": "secenekler", "secenekler": son_secenekler}, ensure_ascii=False))
@@ -2414,9 +2520,16 @@ async def baglanti(ws, telefon=False):
             elif tip == "yetenek" and telefon:
                 telefon_yetenek[ws] = {"wav": bool(m.get("wav")), "tts": bool(m.get("iphone_sesi"))}
             elif tip == "arac" and telefon:
+                if not m.get("acik"): carplay_ayrildi(ws)
                 (arac_baglantilari.add if m.get("acik") else arac_baglantilari.discard)(ws)
                 if m.get("acik"): await mac_ekran.durdur(ws, neden="arac")
+                if m.get("acik"): carplay_baglandi(ws, m.get("oturum"))
                 print(f"CarPlay {'bağlandı' if m.get('acik') else 'ayrıldı'}", flush=True)
+            elif tip == "carplay_ozet" and telefon:
+                # telefondaki "CarPlay'de günün özeti" anahtarı: kaydet, bütün telefonlara yeni hâli yolla
+                if "acik" in m: carplay_ozet_ayarla(bool(m["acik"]))
+                for w in list(telefonlar):
+                    asyncio.create_task(_gonder(w, json.dumps({"tip": "carplay_ozet", "acik": carplay_ozet_acik()})))
             elif tip == "konusma_bitti" and telefon:
                 konusucu.telefon_bitis = 0.0     # iPhone okumayı bitirdi: "bitti" artık gönderilebilir
             elif tip == "uygulama_durumu" and telefon:

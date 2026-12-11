@@ -7,7 +7,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, Alert, Animated, AppState, Image, FlatList, Keyboard, KeyboardAvoidingView, Linking, Platform, Pressable,
-  StyleSheet, Text, TextInput, View,
+  StyleSheet, Switch, Text, TextInput, View,
   ScrollView,
 } from 'react-native';
 import Kafa from './Kafa';
@@ -442,6 +442,8 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
   const [ekler, setEkler] = useState<Ek[]>([]);
   const [kota, setKota] = useState<{ haftalik: number; sifirlanma?: number } | null>(null);
   const [sessiz, setSessiz] = useState(false);   // sessiz kip: Paşam telefonda konuşmaz, yalnız yazar
+  // CarPlay'e bağlanınca "günün özetini geçeyim mi?" sorusu (ayar serviste; null: servis henüz bildirmedi)
+  const [carplayOzet, setCarplayOzet] = useState<boolean | null>(null);
   const [sesCaliyor, setSesCaliyor] = useState(false);
   // servis: Paşam gerçekten iş yapıyor mu (ses beklemesi hariç); alttaki durdur düğmesi yalnız bunda görünür
   const [islem, setIslem] = useState(false);
@@ -608,6 +610,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
       case 'faz': setFaz({ faz: String(o.faz ?? 'bekliyor'), metin: String(o.metin ?? '') }); break;
       case 'kota': setKota({ haftalik: o.haftalik, sifirlanma: o.sifirlanma }); break;
       case 'sessiz': setSessiz(!!o.acik); break;
+      case 'carplay_ozet': setCarplayOzet(!!o.acik); break;
       case 'kullanici':
         setSecenekler([]); bekleyenSecenek.current = null;
         // yeni tur başladı (ör. sıradaki mesaj): önceki cevabın telefonda hâlâ çalan sesi sussun
@@ -1259,6 +1262,18 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
           <Text style={s.menuAlt}>Mac'i telefondan yönet</Text>
         </Pressable>
         <CanliAyar />
+        {Platform.OS === 'ios' && carplayOzet !== null ? (
+          <View style={s.ayarKutu}>
+            <View style={{ flex: 1 }}>
+              <Text style={s.ayarBaslik}>CarPlay'de günün özeti</Text>
+              <Text style={s.ayarAlt}>Arabaya binince Paşam özeti geçmeyi önce sorar (günde en çok 3, saatte 1)</Text>
+            </View>
+            <Switch value={carplayOzet} accessibilityLabel="CarPlay'de günün özeti" onValueChange={(v) => {
+              setCarplayOzet(v);
+              if (ws.current?.readyState === WebSocket.OPEN) ws.current.send(JSON.stringify({ tip: 'carplay_ozet', acik: v }));
+            }} />
+          </View>
+        ) : null}
       </View>
     );
 
@@ -1675,6 +1690,10 @@ const s = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.10)', alignItems: 'center', justifyContent: 'center', gap: 10 },
   menuYazi: { color: '#fff', fontSize: 24, fontWeight: '700' },
   menuAlt: { color: '#888', fontSize: 14 },
+  ayarKutu: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18, paddingVertical: 12, borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.05)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
+  ayarBaslik: { color: '#fff', fontSize: 16, fontWeight: '600' },
+  ayarAlt: { color: '#888', fontSize: 12, marginTop: 2 },
   yuvarlak: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
   durdurKucuk: { width: 34, height: 34, borderRadius: 17, marginBottom: 6, alignItems: 'center', justifyContent: 'center',
     backgroundColor: 'rgba(249,115,22,0.18)', borderWidth: 1.5, borderColor: '#f97316' },
