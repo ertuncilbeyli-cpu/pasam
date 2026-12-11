@@ -43,7 +43,7 @@ export const golgeStil = {
   elevation: 2,
 } as const;
 
-// Yazı tipi: Müzik Dersim ile aynı. Gövde metni sistem yazı tipi (SF Pro / Roboto),
+// Yazı tipi: Gövde metni sistem yazı tipi (SF Pro / Roboto),
 // başlıklar ve kalın metinler iOS'ta yuvarlak SF (ui-rounded). Tek yerden yönetilir.
 // Özel font dosyası yok: yazı tipi bulunamazsa sistem yazı tipine düşer.
 import { Platform } from 'react-native';

@@ -83,7 +83,7 @@ AJAN_KURALLARI = AJAN_KURALLARI.replace("{FARE}", str(S / "fare"))
 komut = [platform_uyum.CLAUDE, "-p", gorev.read_text(), "--model", g.model, "--effort", g.efor,
          "--permission-mode", "acceptEdits", "--chrome",
          "--allowedTools", "Bash", "Read", "Edit", "Write", "Glob", "Grep", "WebFetch", "WebSearch", "Skill",
-         "mcp__claude-in-chrome",
+         "mcp__claude-in-chrome", "mcp__claude_ai_higgsfield",
          "--append-system-prompt", AJAN_KURALLARI,
          "--disallowedTools", *YASAK_KOMUTLAR,
          "--add-dir", str(klasor), str(S / "ekran"), "/tmp", "/private/tmp", *GELEN,

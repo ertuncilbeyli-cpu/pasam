@@ -2,7 +2,7 @@
 #   dinle (tıkla-başla / tıkla-bitir) → yerel Whisper → Claude Code (salt okuma, kullanıcının aboneliği) → "Erkek 2" sesi
 # Arayüz (Swift, çentik penceresi) buna ws://127.0.0.1:47800 üzerinden bağlanır.
 #
-# Arayüzden gelen:  {"tip":"dinle_basla"} {"tip":"dinle_bitir"} {"tip":"yaz","metin":".."} {"tip":"iptal"}  (tek sohbet var; sohbet listesi yok)
+# Arayüzden gelen:  {"tip":"dinle_basla"} {"tip":"dinle_bitir"} {"tip":"yaz","metin":"..","alinti":{"metin":"..","kimden":"ben|o"}} {"tip":"iptal"}  (tek sohbet var; sohbet listesi yok)
 # Ajanlar:          {"tip":"ajan_listesi"} {"tip":"ajan_adlandir","id","ad"} {"tip":"ajan_sil","id"} {"tip":"ajan_arsiv","id","arsiv":bool} {"tip":"ajan_kilit","id","kilitli":bool}
 #                   {"tip":"ajan_onay_yanit","id"} (onay bekleyen ajanın kartı cevaplandı/kapatıldı)
 #                   → {"tip":"ajan_listesi","liste":[..],"arsivdekiler":[..]}  satırda: ilerleme{adim,arac,tamam?,toplam?} | onay
@@ -243,19 +243,6 @@ Kurallar:
     araba.py duzelt <kimlik> --km/--tarih/--tutar/... (kayıt SİLİNMEZ; yanlışı düzelt).
   Söylenmeyen bilgiyi uydurma (tarih/km/tutar yoksa boş bırak). Aralığı "kontrol edilmeli" işaretli kalemi kesin gibi söyleme.
   Sabah 9'da araba.py hatirlat yaklaşan işleri (30 gün / 1000 km kala, günü gelince, geçince haftada bir) bildirir.
-- AKILLI EV (TV, priz, ampul…): "salon ışığını kapat", "TV'yi aç", "sesi kıs", "3. kanalı aç", "her şeyi kapat"
-  gibi isteklerde "{KOK}/akilli_ev.py" kullan (sormadan yap, sonucu tek cümleyle söyle; ekrana tıklama yok):
-    akilli_ev.py yap "<cihaz | oda | hepsi>" <ac|kapat|durum|ses|sessiz|kanal|parlaklik|tus> [değer]
-      (ses: 0-100 ya da +N/-N; kanal: numara, yukari, asagi; parlaklik: 0-100)   ·   akilli_ev.py liste / durum
-  Bağlı cihazlar istemin sonunda yazar. Cihaz adı tutmazsa listedekilerden en yakını söyleyip sor. Araç "YAPILAMADI"
-  derse uydurma, nedenini kısaca söyle. CarPlay'de cihaz kontrolü İŞLEM sayılır (yukarıdaki onay kuralı geçerli).
-  AKILLI EV KURULUMU ("akıllı evimi bağla", "TV'mi ekle", ya da teklife "evet"): önce "{KOK}/akilli_ev_kurulum.md"
-  tarif dosyasını oku ve oradaki akışı uygula: her cihazın markasını, modelini ve HANGİ UYGULAMAYLA kullandığını sor (eWeLink, Tuya/Smart Life, SmartThings,
-  Mi Home, Google Home, Apple Ev, LG ThinQ, Hue…); sonra en kolay yolu KENDİN seç (önce yerel ağ / resmi API, sonra
-  bulut API, en son Home Assistant ya da Kısayollar köprüsü), kurulumu kendin yap, kullanıcıdan yalnız giriş, şifre,
-  TV'de "İzin ver" ve köprü düğmesi gibi fiziksel adımları iste. Bilinmeyen markada belgedeki araştırma akışıyla yol bul.
-  Anahtarlar YALNIZ akilli_ev.py gizli-yaz ile .secrets'a girer (değer sohbete, komut satırına, dosyaya yazılmaz).
-  Uzun kurulumu (birden çok cihaz, hesap bağlama) ajana ver; telefon kaynağındaysa tarayıcı adımlarını sonraya bırak.
 - KULLANICININ CLAUDE CODE OTURUMLARI (masaüstü uygulaması/terminal): "blog oturumu ne durumda", "şu oturuma
   şunu yazdır" gibi isteklerde "{KOK}/oturumlar.py" kullan:
     oturumlar.py ara "<ad>"  → en benzer 5 oturum;  oturumlar.py liste → son oturumlar;
@@ -659,7 +646,8 @@ class Gecmis:
     def isle(self, m):
         t, metin = m.get("tip"), m.get("metin") or ""
         if t == "kullanici":
-            self._ekle(**{"tur": "ben", "metin": metin}, **({"gizli": True} if m.get("gizli") else {})); self.idx, self.ofset, self.son = None, 0, ""
+            self._ekle(**{"tur": "ben", "metin": metin}, **({"gizli": True} if m.get("gizli") else {}),
+                       **({"alinti": m["alinti"]} if m.get("alinti") else {})); self.idx, self.ofset, self.son = None, 0, ""
             self.tur_bas = len(self.mesajlar)
         elif t == "secenekler":
             # her soru grubu kendi balonuna (soru cümlesini içeren Paşam mesajı; bulunamazsa turun son mesajı) yazılır:
@@ -848,6 +836,23 @@ def kaynak_etiketi(k, sesli):
     return f"[Kaynak: {KAYNAK_ADLARI.get(k, k)}, {'sesli' if sesli else 'yazılı'}]"
 
 
+def alinti_temizle(a):
+    """İstemcinin yolladığı alıntı ({"metin","kimden":"ben"|"o"}) → güvenli, kısa biçim; geçersizse None.
+    Eski istemciler alan yollamaz: None döner, her şey eskisi gibi çalışır."""
+    if not isinstance(a, dict): return None
+    metin = " ".join(str(a.get("metin") or "").split())[:300]
+    if not metin: return None
+    return {"metin": metin, "kimden": "ben" if a.get("kimden") == "ben" else "o"}
+
+
+def alinti_notu(a):
+    """Paşam'a giden bağlam: kullanıcı yalnız bu eski mesaja cevap veriyor (balonda/geçmişte görünmez)."""
+    if not a: return ""
+    kim = "kullanıcının kendi" if a["kimden"] == "ben" else "Paşam'ın"
+    kes = a["metin"] if len(a["metin"]) <= 240 else a["metin"][:240].rstrip() + "…"
+    return f'[Alıntı: kullanıcı yalnız {kim} şu eski mesajına cevap veriyor: "{kes}"]'
+
+
 # ---------------- CarPlay bağlanınca "günün özetini geçeyim mi?" (11 Ara 2026) ----------------
 # CarPlay sahnesi açılınca PasamArac {"tip":"arac","acik":true,"oturum":<kimlik>} der (oturum: sahne başına bir kez;
 # soket kopup yeniden bağlansa da aynı kalır). Yeni oturumda 20 sn sonra koşullar uygunsa servis "[Sistem notu: ...]"
@@ -919,12 +924,11 @@ def carplay_ozet_notu():
     return (
         "[Sistem notu: patron arabaya bindi, telefon CarPlay'e bağlandı. SORU SORMA, doğrudan günün özetine başla "
         "(patron böyle istedi; istediği an \"dur\" diyerek kesebilir). Önce yalnız \"Günün özeti patron.\" de, "
-        f"{KOK}/gunun_ozeti.py çalıştır (iş defteri onay bekleyenler, araba bakım uyarıları, not defteri, Müzik Dersim "
-        "son 24 saat destek talepleri ve hata raporları, onaya hazır işler); Gmail'de son 24 saatin önemli okunmamış "
+        f"{KOK}/gunun_ozeti.py çalıştır (iş defteri onay bekleyenler, araba bakım uyarıları, not defteri, "
+        "onaya hazır işler); Gmail'de son 24 saatin önemli okunmamış "
         "maillerine (ör. is:unread newer_than:1d category:primary; reklam, bülten, otomatik bildirim hariç) ve bugünkü "
         "takvim davetlerine bak. Hepsini EN FAZLA 4-5 kısa cümlede sesle özetle: önce onay bekleyen ve acil olan, sonra "
-        "bugünkü hatırlatma/takvim, varsa araba uyarısı, Müzik Dersim destek/hata (cevaplanmış talepleri sayma, yalnız "
-        "\"cevap verildi\" de), önemli mailler. Olmayan kalemi anma; "
+        "bugünkü hatırlatma/takvim, varsa araba uyarısı, önemli mailler. Olmayan kalemi anma; "
         "liste, sayı yığını, mail adresi, dosya adı yok; özetin sonunda soru sorma. Bir kaynak okunamazsa uydurma, "
         "atla. Patron dur / sus / sonra derse yalnız \"Peki patron.\" de ve sus. Başka bir şey isterse onu yap.]")
 
@@ -958,7 +962,8 @@ SIRA_SINIR = 20
 
 def sira_disari():
     return [{"id": x["id"], "metin": x["gorunen"], "kaynak": x["kaynak"], "zaman": x["zaman"],
-             **({"gid": x["gid"]} if x.get("gid") else {})} for x in sira if not x.get("gizli")]
+             **({"gid": x["gid"]} if x.get("gid") else {}), **({"alinti": x["alinti"]} if x.get("alinti") else {})}
+            for x in sira if not x.get("gizli")]
 
 
 def sira_yayinla():
@@ -971,7 +976,7 @@ def mesgul_mu():
     return bool(sira) or baslatilan[0] > 0 or (beyin.kilit.locked() and not beyin.ses_bekliyor)
 
 
-def kullanici_mesaji(metin, k, hedef, sesli, ekler=(), sirala=False, gid=None, gizli=False):
+def kullanici_mesaji(metin, k, hedef, sesli, ekler=(), sirala=False, gid=None, gizli=False, alinti=None):
     """Bütün kullanıcı mesajları buradan geçer: boştaysa hemen sorulur, meşgulse sıraya girer.
     hedef: sesin çalınacağı yer (mac/telefon); k: kaynak (telefon/carplay/mac).
     gid: istemcinin verdiği mesaj kimliği ('kullanici' / 'sira' yayınlarında geri gider, telefon balonunu eşler).
@@ -982,8 +987,8 @@ def kullanici_mesaji(metin, k, hedef, sesli, ekler=(), sirala=False, gid=None, g
                for o in ekler]
     is_ = {"id": os.urandom(5).hex(), "metin": metin, "gorunen": (metin if metin else "") +
            (f" 📎{len(ekler)}" if ekler else ""), "kaynak": k, "hedef": hedef,
-           "etiket": kaynak_etiketi(k, sesli), "ekler": ekler, "notlar": notlar_, "zaman": int(time.time()),
-           "gid": gid, "gizli": gizli}
+           "etiket": (kaynak_etiketi(k, sesli) + (" " + alinti_notu(alinti) if alinti else "")), "ekler": ekler,
+           "notlar": notlar_, "zaman": int(time.time()), "gid": gid, "gizli": gizli, "alinti": alinti}
     if sirala or mesgul_mu():
         if len(sira) >= SIRA_SINIR:
             gonder(tip="bilgi", metin="Sıra dolu, önce bekleyenler bitsin."); return "dolu"
@@ -1006,7 +1011,8 @@ async def _sira_calistir(is_, baslatildi=False):
         gonder(tip="medya", oge=medya_disari(o))
     beyin.notlar.extend(is_["notlar"])
     try:
-        await beyin.sor(is_["metin"], kaynak=is_["hedef"], etiket=is_["etiket"], gid=is_.get("gid"), gizli=is_.get("gizli", False))
+        await beyin.sor(is_["metin"], kaynak=is_["hedef"], etiket=is_["etiket"], gid=is_.get("gid"), gizli=is_.get("gizli", False),
+                         alinti=is_.get("alinti"))
     except Exception:
         traceback.print_exc()
 
@@ -1203,15 +1209,6 @@ def hafiza_blogu():
     h, i = hafiza_izi()
     return ("\n\n# HAKKIMDA (kullanıcı hakkında kalıcı bilgiler; hakkimda.py ile güncellenir)\n" + (h or "(henüz boş)")
             + "\n\n# İŞ DEFTERİ: AÇIK İŞLER (isler.py; en çok 15 satır)\n" + i)
-
-
-def akilli_ev_notu():
-    """Bağlı akıllı ev cihazları ya da (hiç cihaz yoksa) bir kerelik 'bağlayalım mı' teklifi; hata sohbeti bozmasın."""
-    try:
-        import akilli_ev
-        return akilli_ev.istem_notu()
-    except Exception:
-        traceback.print_exc(); return ""
 
 
 def hafiza_guncel_notu(eski, yeni):
@@ -1957,7 +1954,7 @@ class Beyin:
                  "--append-system-prompt",
                  KISILIK.replace("{tarih}", time.strftime("%d.%m.%Y %A")).replace("{harita}", self.harita)
                  + (ILK_CUMLE_NOTU if CANLI_ILK_CUMLE else "")
-                 + hafiza_blogu() + akilli_ev_notu()]
+                 + hafiza_blogu()]
         self.bilinen_hafiza = hafiza_izi()
         if self.kapali or YASAK_KOMUTLAR:
             komut += ["--disallowedTools", *sorted(self.kapali), *YASAK_KOMUTLAR]
@@ -2007,7 +2004,7 @@ class Beyin:
             self._durum("konusuyor"); await asyncio.sleep(0.2)
         if tur == self.tur: durum_ayarla("bekliyor")
 
-    async def sor(self, soru, kaynak="mac", etiket=None, gid=None, gizli=False):
+    async def sor(self, soru, kaynak="mac", etiket=None, gid=None, gizli=False, alinti=None):
         """etiket: Paşam'a giden mesajın başına eklenen "[Kaynak: ...]" (balonda/geçmişte görünmez)."""
         self.k.hedef = kaynak
         # Önceki cevap hâlâ akıyorsa onu kes: iki tur aynı kuyruktan okursa metinler karışıyor,
@@ -2022,6 +2019,7 @@ class Beyin:
             self.etiket = etiket
             self.gid = gid
             self.gizli = gizli
+            self.alinti = alinti
             benim = self.tur
             try:
                 return await self._sor(soru, benim)
@@ -2048,7 +2046,8 @@ class Beyin:
         if not tekrar:
             self._secenek([])
             gid = getattr(self, "gid", None)
-            self._gonder(tip="kullanici", metin=soru, **({"gid": gid} if gid else {}), **({"gizli": True} if getattr(self, "gizli", False) else {}))
+            self._gonder(tip="kullanici", metin=soru, **({"gid": gid} if gid else {}), **({"gizli": True} if getattr(self, "gizli", False) else {}),
+                         **({"alinti": self.alinti} if getattr(self, "alinti", None) else {}))
             self._onceki_oturum = self.oturum
         self._durum("dusunuyor")
         self._islem(True)
@@ -2609,7 +2608,7 @@ async def sesten_mesaj(ws, m, gid, telefon, kaynak, cevir):
     if mesgul_mu():
         # Paşam meşgul: durumu bozmadan yazıya çevir, sıraya koy
         metin = await cevir()
-        if metin: kullanici_mesaji(metin, k, kaynak, sesli=True)
+        if metin: kullanici_mesaji(metin, k, kaynak, sesli=True, alinti=alinti_temizle(m.get("alinti")))
         else: gonder(tip="bilgi", metin="Bir şey duyamadım.")
         return
     konusucu.sus()
@@ -2617,7 +2616,7 @@ async def sesten_mesaj(ws, m, gid, telefon, kaynak, cevir):
     durum_ayarla("yaziya_ceviriyor")
     metin = await cevir()
     if metin:
-        kullanici_mesaji(metin, k, kaynak, sesli=True)
+        kullanici_mesaji(metin, k, kaynak, sesli=True, alinti=alinti_temizle(m.get("alinti")))
     else:
         gonder(tip="bilgi", metin="Bir şey duyamadım."); durum_ayarla("bekliyor")
 
@@ -2885,7 +2884,7 @@ async def baglanti(ws, telefon=False):
                     gonder(tip="secenek_cevap", yanitlar=yanitlar, kimlik=str(m.get("secenek_kimlik") or "")[:64])
                 sonuc = kullanici_mesaji(metin, kaynak_bul(m, ws, telefon), kaynak, sesli=bool(m.get("sesli")), ekler=ekler,
                                          sirala=durum["ad"] in ("dinliyor", "yaziya_ceviriyor"),   # Mac mikrofonu açıkken araya girmesin
-                                         gid=gid, gizli=bool(yanitlar))   # seçenek cevabı: servise gider, balon çıkmaz
+                                         gid=gid, gizli=bool(yanitlar), alinti=alinti_temizle(m.get("alinti")))   # seçenek cevabı: servise gider, balon çıkmaz
                 if gid:
                     if sonuc != "dolu": kimlik_kaydet(gid, sonuc)   # sıra doluysa telefon sonra yeniden deneyebilsin
                     await onayla(ws, gid, sonuc)

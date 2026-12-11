@@ -9,7 +9,7 @@ CarPlay bağlanınca Paşam "günün özetini geçeyim mi?" diye sorar; patron "
   gunun_ozeti.py --json     aynı bilgi JSON
 
 Kaynaklar: iş defteri (isler.py: onay bekleyen + açık), araba bakım defteri (araba.py: geçen/bugün/yaklaşan),
-Not defteri (bekleyen/yapılan notlar), Müzik Dersim son 24 saat destek talepleri + hata raporları
+Not defteri (bekleyen/yapılan notlar), Proje son 24 saat destek talepleri + hata raporları
 (md_dinleyici.py Firestore salt okuma yoklaması) ve rutin/hazir'da onay bekleyen hazır işler.
 Her kaynak ayrı korunur: biri hata verirse "okunamadı" yazılır, ötekiler yine gelir.
 """
@@ -145,11 +145,11 @@ def metin(s):
         out.append(f"Not defteri: {n['bekleyen']} bekleyen not, bugün {n['bugun_eklenen']} not eklendi.")
         for x in n["ornek"]: out.append(f"  {x}")
     m = s["md"]
-    if isinstance(m.get("hata"), str): out.append("Müzik Dersim destek/hata kayıtları okunamadı.")
+    if isinstance(m.get("hata"), str): out.append("Proje destek/hata kayıtları okunamadı.")
     else:
-        if m["destek"]: out.append(f"Müzik Dersim: {m['destek']} destek talebi cevap bekliyor.")
-        if m.get("cevapli"): out.append("Müzik Dersim: son 24 saatteki öbür destek taleplerine cevap verildi (tek tek okuma).")
-        if m["hata"]: out.append(f"Müzik Dersim son 24 saat: {m['hata']} hata raporu.")
+        if m["destek"]: out.append(f"Proje: {m['destek']} destek talebi cevap bekliyor.")
+        if m.get("cevapli"): out.append("Proje: son 24 saatteki öbür destek taleplerine cevap verildi (tek tek okuma).")
+        if m["hata"]: out.append(f"Proje son 24 saat: {m['hata']} hata raporu.")
         for x in m["destek_ornek"]: out.append(f"  destek: {x}")
         for x in m["hata_ornek"]: out.append(f"  hata: {x}")
     h = s["hazir"]
