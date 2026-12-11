@@ -75,6 +75,8 @@ return cikti
 
 def _takvim():
     import subprocess
+    if subprocess.run(["pgrep", "-x", "Calendar"], capture_output=True).returncode:
+        subprocess.run(["open", "-g", "-a", "Calendar"], timeout=5); time.sleep(3)   # kapalıysa arka planda aç
     r = subprocess.run(["osascript", "-e", _TAKVIM_AS], capture_output=True, text=True, timeout=10)
     if r.returncode: raise RuntimeError("osascript")
     l = []
