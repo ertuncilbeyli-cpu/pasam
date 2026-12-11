@@ -15,6 +15,7 @@ import { Ikon, IKON_TURUNCU } from './Ikon';
 import { bildirimDokunusu, pushTokenAl, rozetiSil } from './Bildirim';
 import { NotDefteri, type NotBaslik } from './Notlar';
 import { Goruntuleyici, MedyaArsivi, MedyaBalon, medyaAdresi, videoDurumu, type MedyaOge } from './Medya';
+import { LinkKarti } from './LinkKarti';
 import { MacEkrani, MacEkraniSimge, type EkranDinleyici } from './MacEkrani';
 import { CanliAyar } from './CanliEtkinlik';
 import { canliGuncelle } from './CanliBildirim';
@@ -1081,6 +1082,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
       return (
         <View style={s.benSatir}>
           <Text style={[s.balon, s.benBalon]} onLongPress={() => metinMenusu(item.metin)}>{item.metin}</Text>
+          <LinkKarti metin={item.metin} ws={adres} sag />
           {!!saat && <Text style={[s.saat, { textAlign: 'right' }]}>{saat}</Text>}
         </View>
       );
@@ -1089,6 +1091,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         <View style={s.oSatir}>
           <View style={{ flexShrink: 1 }}>
             <Daktilo id={item.id} metin={item.metin} style={[s.balon, s.oBalon]} menu />
+            <LinkKarti metin={item.metin} ws={adres} />
             {!!saat && <Text style={s.saat}>{saat}</Text>}
           </View>
           <View>

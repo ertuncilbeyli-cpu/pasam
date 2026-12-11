@@ -49,6 +49,7 @@ import isler       # iş defteri (isler.py): ajan başlangıç/bitişleri otomat
 import hakkimda    # kalıcı kullanıcı hafızası (hakkimda.md): sistem istemine yüklenir
 import notlar
 import mac_ekran   # telefondan Mac Ekranı (ekran akışı + dokunma + klavye)
+import link_onizleme   # sohbetteki bağlantıların önizleme kartı (og: etiketleri, önbellekli)
 import canli       # telefonda Canlı Etkinlik (kilit ekranı + Dynamic Island), APNs liveactivity
 OKUYAN_SUNUCU = {"claude_ai_Gmail", "claude_ai_Google_Drive", "claude_ai_Claude_Docs"}
 OKUYAN_MCP = re.compile(r"^(get_message|get_thread|get_draft|list_labels|list_drafts|search_threads|search_files|read_file_content|"
@@ -370,11 +371,37 @@ def medya_onizleme_yap(o):
             except ValueError: pass
     except Exception: traceback.print_exc()
     o["onizleme"] = hedef.exists()
+    if o["onizleme"]: medya_boyut_yaz(o, hedef)
+
+
+def medya_boyut_yaz(o, onizleme):
+    """Önizlemenin piksel boyutundan en/boy: sohbet balonu medyayı kendi oranıyla (dikey/yatay) gösterir.
+    EXIF yönü 5-8 ise (telefonla dik çekilmiş foto) en ile boy yer değiştirir; videoda ffmpeg zaten döndürür."""
+    try:
+        r = subprocess.run(["sips", "-g", "pixelWidth", "-g", "pixelHeight", "-g", "orientation", str(onizleme)],
+                           capture_output=True, text=True, timeout=10).stdout
+        en = int(re.search(r"pixelWidth: (\d+)", r).group(1)); boy = int(re.search(r"pixelHeight: (\d+)", r).group(1))
+        yon = re.search(r"orientation: (\d+)", r)
+        if yon and int(yon.group(1)) in (5, 6, 7, 8): en, boy = boy, en
+        if en > 0 and boy > 0: o["en"], o["boy"] = en, boy
+    except Exception: pass
+
+
+def medya_boyut_tamamla():
+    """Eski arşiv kayıtlarına (en/boy yokken eklenmiş) bir kerelik boyut yazar; açılışta arka planda çalışır."""
+    degisti = False
+    for o in list(medya_arsivi):
+        if o.get("tur") in ("resim", "video") and not o.get("en"):
+            y = MEDYA_ONIZLEME / f"{o['id']}.jpg"
+            if y.exists():
+                medya_boyut_yaz(o, y); degisti = degisti or bool(o.get("en"))
+    if degisti: medya_kaydet()
 
 
 def medya_disari(o):
     """Arayüzlere giden hâli (Mac'teki tam yol hariç). Resim/video önizlemesi istenince üretilir."""
-    d = {k: o.get(k) for k in ("id", "ad", "tur", "mime", "boyut", "zaman", "aciklama", "sure", "onizleme", "kimden")}
+    d = {k: o.get(k) for k in ("id", "ad", "tur", "mime", "boyut", "zaman", "aciklama", "sure", "onizleme", "kimden",
+                               "en", "boy")}
     if o.get("tur") in ("resim", "video"): d["onizleme"] = True
     return d
 
@@ -511,11 +538,22 @@ def medya_sunucusu():
             if not hmac.compare_digest(jeton, TELEFON_JETON):
                 return self.send_error(401)
             parca = [x for x in u.path.split("/") if x and x != "medya"]
-            if parca == ["durum"]:
+            o = None
+            if parca == ["link"]:
+                # sohbetteki bağlantının önizlemesi (başlık, açıklama, görsel, alan adı): link_onizleme.py, önbellekli
+                adres = (parse_qs(u.query).get("url") or [""])[0]
+                try: return self._json(link_onizleme.onizleme(adres))
+                except Exception: return self._json({"url": adres, "hata": "olmadı"})
+            if len(parca) == 2 and parca[0] == "link_gorsel":
+                gy = link_onizleme.gorsel_yolu(parca[1])
+                if not gy: return self.send_error(404)
+                o = {"id": parca[1], "ad": "onizleme.jpg", "yol": str(gy), "mime": "image/jpeg", "tur": "resim"}
+                parca = [parca[1]]
+            elif parca == ["durum"]:
                 # Kilit ekranı araç takımı (PasamKontrol widget'ı): Paşam'ın durumu + Mac ölçümü (canli.py)
                 try: return self._json(canli.durum())
                 except Exception: return self._json({"hata": True}, 500)
-            o = medya_bul(parca[0]) if parca else None
+            if o is None: o = medya_bul(parca[0]) if parca else None
             if not o: return self.send_error(404)
             if len(parca) > 1 and parca[1] == "onizleme":
                 yol, mime = MEDYA_ONIZLEME / f"{o['id']}.jpg", "image/jpeg"
@@ -2437,6 +2475,7 @@ async def ana():
         asyncio.create_task(canli_izle())
         asyncio.create_task(sira_isle())
         threading.Thread(target=medya_sunucusu, daemon=True).start()
+        threading.Thread(target=medya_boyut_tamamla, daemon=True).start()
         async with websockets.serve(telefon_baglanti, "127.0.0.1", TELEFON_PORT, max_size=2 ** 25,
                                     ping_interval=10, ping_timeout=10):   # askıya alınan telefonu çabuk fark et
             print(f"telefon kapısı: ws://127.0.0.1:{TELEFON_PORT} (Tailscale serve ile dışarı)", flush=True)

@@ -14,7 +14,16 @@ import { useVideoPlayer, VideoView } from 'expo-video';
 export type MedyaOge = {
   id: string; ad: string; tur: 'resim' | 'video' | 'ses' | 'dosya'; mime?: string; boyut?: number;
   zaman?: number; aciklama?: string; sure?: number; onizleme?: boolean; kimden?: 'ben';
+  en?: number; boy?: number;   // önizlemenin piksel boyutu (servis yazar): balon medyanın kendi oranıyla çizilir
 };
+
+// Sohbet balonundaki resim/video kutusu: dikey dikey, yatay yatay, kırpılmadan (WhatsApp gibi).
+const BALON_EN = 260, BALON_BOY = 340;
+function balonBoyutu(oran: number) {
+  const r = Math.min(3, Math.max(1 / 3, oran || 4 / 3));
+  const en = Math.min(BALON_EN, BALON_BOY * r);
+  return { width: Math.round(en), height: Math.round(en / r) };
+}
 
 export function medyaAdresi(ws: string, id: string, onizleme = false) {
   const m = ws.match(/^wss?:\/\/([^/?#]+)\/?\?(?:.*&)?jeton=([\w-]+)/);
@@ -31,13 +40,21 @@ const IKON: Record<string, IkonAd> = { resim: 'resim', video: 'video', ses: 'muz
 // ---------------- sohbet içindeki balon ----------------
 export function MedyaBalon({ oge, ws, ac, uzun }: { oge: MedyaOge; ws: string; ac: (o: MedyaOge) => void; uzun?: () => void }) {
   const gorsel = oge.tur === 'resim' || oge.tur === 'video';   // önizlemeyi sunucu istenince üretir
+  // oran: servisin yazdığı en/boy; eski kayıtlarda yoksa görsel yüklenince gerçek boyuttan alınır
+  const [oran, setOran] = useState(() => (oge.en && oge.boy ? oge.en / oge.boy : 0));
+  const kutu = balonBoyutu(oran);
   return (
-    <Pressable onPress={() => ac(oge)} onLongPress={uzun} delayLongPress={350} style={st.balon}>
+    <Pressable onPress={() => ac(oge)} onLongPress={uzun} delayLongPress={350}
+      style={[st.balon, gorsel && { width: kutu.width }]}>
       {gorsel ? (
-        <View>
-          <Image source={{ uri: medyaAdresi(ws, oge.id, true) }} style={st.balonResim} resizeMode="cover" />
+        <View style={kutu}>
+          <Image source={{ uri: medyaAdresi(ws, oge.id, true) }} style={[st.balonResim, kutu]} resizeMode="contain"
+            onLoad={(e) => {
+              const k = e.nativeEvent?.source;
+              if (k?.width && k?.height && Math.abs(k.width / k.height - oran) > 0.01) setOran(k.width / k.height);
+            }} />
           {oge.tur === 'video' && (
-            <View style={st.oynat}><Ikon ad="oynat" boyut={20} /></View>
+            <View style={st.oynatKap} pointerEvents="none"><View style={st.oynat}><Ikon ad="oynat" boyut={20} /></View></View>
           )}
           {oge.tur === 'video' && !!oge.sure && <Text style={st.sure}>{sureYazi(oge.sure)}</Text>}
         </View>
@@ -188,8 +205,9 @@ export function MedyaArsivi({ liste, ws, ac, sil }: {
 
 const st = StyleSheet.create({
   balon: { maxWidth: 260, borderRadius: 16, overflow: 'hidden', backgroundColor: 'rgba(255,255,255,0.11)' },
-  balonResim: { width: 260, height: 190, backgroundColor: '#222' },
-  oynat: { position: 'absolute', top: 70, left: 105, width: 50, height: 50, borderRadius: 25,
+  balonResim: { backgroundColor: '#222' },
+  oynatKap: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
+  oynat: { width: 50, height: 50, borderRadius: 25,
     backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' },
   oynatYazi: { color: '#fff', fontSize: 22, marginLeft: 4 },
   sure: { position: 'absolute', right: 6, bottom: 5, color: '#fff', fontSize: 12, fontWeight: '600',

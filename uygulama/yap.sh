@@ -4,7 +4,7 @@ set -e
 cd "$(dirname "$0")"
 APP="Paşam.app"
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-swiftc -O -swift-version 5 -target arm64-apple-macos14.0 main.swift kurulum.swift gezgin.swift gezgin2.swift gezgin3.swift gezgin4.swift gezgin5.swift dokunma.swift -o "$APP/Contents/MacOS/Pasam"
+swiftc -O -swift-version 5 -target arm64-apple-macos14.0 main.swift kurulum.swift gezgin.swift gezgin2.swift gezgin3.swift gezgin4.swift gezgin5.swift dokunma.swift medya.swift -o "$APP/Contents/MacOS/Pasam"
 cp Info.plist "$APP/Contents/"
 [[ -f Pasam.icns ]] && cp Pasam.icns "$APP/Contents/Resources/"
 # kafaya dokunma tepki sesleri (servis/dokunma_sesleri.py üretir): pakete gömülü, anında yerelden çalar

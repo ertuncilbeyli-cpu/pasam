@@ -4,6 +4,7 @@ import AppKit
 import SwiftUI
 import SceneKit
 import Combine
+import UniformTypeIdentifiers
 
 /// Paşam'ın kurulum yeri (kur.sh: PASAM_EV). Geliştirirken PASAM_KOK ortam değişkeniyle değiştirilebilir.
 let PASAM: URL = {
@@ -47,8 +48,9 @@ struct AjanOzet: Identifiable, Equatable {
 
 struct Mesaj: Identifiable {
     let id = UUID()
-    var tur: String   // ben | o | bilgi | hata
+    var tur: String   // ben | o | bilgi | hata | medya
     var metin: String
+    var medya: MedyaOge? = nil   // tur == "medya": resim/video/ses/dosya (medya.swift)
 }
 
 /// serviste sırada bekleyen kullanıcı mesajı (Paşam meşgulken gönderildi)
@@ -95,6 +97,9 @@ func durumRengi(_ d: String) -> NSColor {
     @Published var okunanId: String? = nil       // "sesli oku" ile okunan mesaj
     @Published var kotaYuzde: Int? = nil          // haftalık kullanım %
     @Published var kotaSifirlanma: Double? = nil
+    @Published var medyaAcik = false             // sohbet panelinde Medya arşivi
+    @Published var medyaListesi: [MedyaOge]? = nil
+    @Published var ekler: [GidenEk] = []         // yüklenen, bir sonraki mesajla gidecek dosyalar
     var centikYuksekligi: CGFloat = 32
     var baglantiKoptu: () -> Void = {}
     var surukleniyor: () -> Void = {}
@@ -197,19 +202,22 @@ func durumRengi(_ d: String) -> NSColor {
             cevapIndeks = nil; cevapOfset = 0; sonCevap = ""
         case "gecmis":
             // servis açılınca kayıtlı sohbeti gönderir: Paşam kapanıp açılsa da konuşmalar ekranda kalır
-            let liste = (o["mesajlar"] as? [[String: Any]] ?? []).map {
-                Mesaj(tur: ($0["tur"] as? String ?? "o") == "medya" ? "o" : ($0["tur"] as? String ?? "o"),
-                      metin: $0["metin"] as? String ?? "")
+            let liste = (o["mesajlar"] as? [[String: Any]] ?? []).map { x -> Mesaj in
+                let tur = x["tur"] as? String ?? "o"
+                if tur == "medya", let oge = MedyaOge(x["medya"] as? [String: Any]) {
+                    return Mesaj(tur: "medya", metin: x["metin"] as? String ?? "", medya: oge)
+                }
+                return Mesaj(tur: tur == "medya" ? "o" : tur, metin: x["metin"] as? String ?? "")
             }
             mesajlar = liste; cevapIndeks = nil; cevapOfset = 0; sonCevap = ""
         case "medya":
-            let oge = o["oge"] as? [String: Any]
-            let ad = oge?["ad"] as? String ?? "dosya"
-            if oge?["kimden"] as? String == "ben" {
-                mesajlar.append(Mesaj(tur: "ben", metin: "📎 \(ad) (telefondan)"))
-            } else {
-                mesajlar.append(Mesaj(tur: "o", metin: "📎 \(ad) telefona gönderildi"))
+            // sohbette resim/video/ses/dosya balonu (telefondaki gibi); arşiv açıksa en üste eklenir
+            if let oge = MedyaOge(o["oge"] as? [String: Any]) {
+                mesajlar.append(Mesaj(tur: "medya", metin: "📎 \(oge.ad)", medya: oge))
+                if let l = medyaListesi { medyaListesi = [oge] + l.filter { $0.id != oge.id } }
             }
+        case "medya_listesi":
+            medyaListesi = (o["liste"] as? [[String: Any]] ?? []).compactMap { MedyaOge($0) }
         case "ajanlar":
             ajanlar = o["adlar"] as? [String] ?? []
         case "ajan_listesi":
@@ -288,6 +296,38 @@ func durumRengi(_ d: String) -> NSColor {
     }
     /// meşgulken de gönderilir: servis mesajı sıraya alır, sırası gelince sorar
     func yaz(_ metin: String) { gonder(["tip": "yaz", "metin": metin, "kaynak": "mac"]) }
+    /// ekli mesaj: dosyalar önceden /medya/yukle ile yüklenir, kimlikleri "ekler" ile gider (telefonla aynı)
+    func yaz(_ metin: String, ekler ids: [String]) {
+        if ids.isEmpty { yaz(metin); return }
+        gonder(["tip": "yaz", "metin": metin, "kaynak": "mac", "ekler": ids])
+    }
+    var eklerHazir: Bool { !ekler.isEmpty && ekler.allSatisfy { $0.oge != nil || $0.hata } && ekler.contains { $0.oge != nil } }
+    var eklerYukleniyor: Bool { ekler.contains { $0.oge == nil && !$0.hata } }
+    func ekYukle(_ dosya: URL) {
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: dosya.path, isDirectory: &isDir), !isDir.boolValue else {
+            bilgiGoster("Klasör gönderilemez, dosya seç."); return
+        }
+        let e = GidenEk(dosya: dosya)
+        ekler.append(e)
+        Task { @MainActor in
+            do {
+                let oge = try await MedyaAg.yukle(dosya)
+                if let i = ekler.firstIndex(where: { $0.id == e.id }) { ekler[i].oge = oge }
+            } catch {
+                if let i = ekler.firstIndex(where: { $0.id == e.id }) { ekler[i].hata = true }
+                bilgiGoster("Yüklenemedi: \(dosya.lastPathComponent)")
+            }
+        }
+    }
+    func medyaArsiviAc() {
+        medyaAcik.toggle()
+        if medyaAcik { ajanlarAcik = false; gonder(["tip": "medya_listesi"]) }
+    }
+    func medyaSil(_ id: String) {
+        medyaListesi?.removeAll { $0.id == id }
+        gonder(["tip": "medya_sil", "id": id])
+    }
     func siraIptal(_ id: String) { sira.removeAll { $0.id == id }; gonder(["tip": "sira_iptal", "id": id]) }
     func secenekSec(_ s: String) { secenekler = []; yaz(s) }
     func ajanlariYenile() { gonder(["tip": "ajan_listesi"]) }
@@ -742,10 +782,24 @@ struct SohbetGorunum: View {
     @State private var yazi = ""
     @FocusState private var odak: Bool
 
+    @State private var surukleniyor = false
     func gonder() {
         let t = yazi.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return }
-        m.yaz(t); yazi = ""
+        if m.eklerYukleniyor { m.bilgiGoster("Dosyalar yükleniyor, birazdan gönder."); return }
+        let ids = m.ekler.compactMap { $0.oge?.id }
+        guard !t.isEmpty || !ids.isEmpty else { return }
+        m.yaz(t, ekler: ids); yazi = ""; m.ekler = []
+    }
+    func birak(_ saglayicilar: [NSItemProvider]) -> Bool {
+        var var_ = false
+        for s in saglayicilar where s.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+            var_ = true
+            _ = s.loadObject(ofClass: URL.self) { u, _ in
+                guard let u else { return }
+                Task { @MainActor in m.ekYukle(u) }
+            }
+        }
+        return var_
     }
 
     @ViewBuilder func balon(_ s: Mesaj) -> some View {
@@ -757,12 +811,22 @@ struct SohbetGorunum: View {
                     .background(RoundedRectangle(cornerRadius: 12).fill(Color.blue.opacity(0.55)))
                     .textSelection(.enabled)
             }
+            if ilkLink(s.metin) != nil { HStack { Spacer(minLength: 40); LinkKarti(metin: s.metin) } }
+        case "medya":
+            if let o = s.medya {
+                HStack { if o.kimden == "ben" { Spacer(minLength: 40) }
+                    MedyaBalonu(oge: o)
+                    if o.kimden != "ben" { Spacer(minLength: 28) } }
+            }
         case "o":
             HStack(alignment: .bottom, spacing: 5) {
-                Text(s.metin).font(.system(size: 12.5)).foregroundColor(.white)
-                    .padding(.horizontal, 10).padding(.vertical, 7)
-                    .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.12)))
-                    .textSelection(.enabled)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(s.metin).font(.system(size: 12.5)).foregroundColor(.white)
+                        .padding(.horizontal, 10).padding(.vertical, 7)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.12)))
+                        .textSelection(.enabled)
+                    if ilkLink(s.metin) != nil { LinkKarti(metin: s.metin) }
+                }
                 Button { m.sesliOku(s) } label: {
                     Image(systemName: m.okuyor(s) ? "stop.fill" : "speaker.wave.2")
                         .font(.system(size: 10.5))
@@ -786,7 +850,11 @@ struct SohbetGorunum: View {
                 Circle().fill(m.renk).frame(width: 7, height: 7)
                 Text("Paşam").font(.system(size: 12, weight: .semibold)).foregroundColor(.white)
                 Spacer()
-                Button { m.ajanlarAcik.toggle(); if m.ajanlarAcik { m.ajanlariYenile() } } label: {
+                Button { m.medyaArsiviAc() } label: {
+                    Label("Medya", systemImage: "photo.on.rectangle").font(.system(size: 11))
+                }.buttonStyle(.plain).foregroundColor(.white.opacity(m.medyaAcik ? 1 : 0.7)).padding(.trailing, 4)
+                .help("Medya arşivi")
+                Button { m.ajanlarAcik.toggle(); if m.ajanlarAcik { m.medyaAcik = false; m.ajanlariYenile() } } label: {
                     Label("Ajanlar", systemImage: "cpu").font(.system(size: 11))
                 }.buttonStyle(.plain).foregroundColor(.white.opacity(m.ajanlarAcik ? 1 : 0.7))
                 Button { m.sohbetAcik = false } label: { Image(systemName: "xmark").font(.system(size: 11, weight: .bold)) }
@@ -796,6 +864,8 @@ struct SohbetGorunum: View {
             Divider().opacity(0.3)
             if m.ajanlarAcik {
                 AjanListesi(m: m)
+            } else if m.medyaAcik {
+                MedyaArsiviGorunum(m: m)
             } else {
             ScrollViewReader { p in
                 ScrollView {
@@ -853,7 +923,10 @@ struct SohbetGorunum: View {
                     }.padding(.horizontal, 10).padding(.vertical, 6)
                 }
             }
+            if !m.ekler.isEmpty { EkSeridi(m: m) }
             HStack(spacing: 8) {
+                Button { MedyaIslem.dosyaSec(m) } label: { Image(systemName: "paperclip").font(.system(size: 13)) }
+                    .buttonStyle(.plain).foregroundColor(.white.opacity(0.6)).help("Dosya ekle (ya da sohbete sürükle-bırak)")
                 TextField("Yaz bakalım…", text: $yazi, axis: .vertical)
                     .textFieldStyle(.plain).font(.system(size: 12.5)).foregroundColor(.white)
                     .lineLimit(1...4)
@@ -865,7 +938,7 @@ struct SohbetGorunum: View {
                         .buttonStyle(.plain).foregroundColor(.orange).help("Durdur")
                 }
                 Button(action: gonder) { Image(systemName: "arrow.up.circle.fill").font(.system(size: 18)) }
-                    .buttonStyle(.plain).foregroundColor(.white.opacity(yazi.isEmpty ? 0.3 : 0.9))
+                    .buttonStyle(.plain).foregroundColor(.white.opacity(yazi.isEmpty && !m.eklerHazir ? 0.3 : 0.9))
                     .help(m.mesgul ? "Gönder (sıraya girer)" : "Gönder")
             }
             .padding(10)
@@ -875,6 +948,16 @@ struct SohbetGorunum: View {
         .background(ZStack { GorselEfekt(); Color.black.opacity(0.45) })
         .clipShape(RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.white.opacity(0.12), lineWidth: 1))
+        .overlay {
+            if surukleniyor {
+                RoundedRectangle(cornerRadius: 18).stroke(Color.orange, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                    .background(RoundedRectangle(cornerRadius: 18).fill(Color.black.opacity(0.35)))
+                    .overlay(Label("Bırak, Paşam'a gönderilecek", systemImage: "tray.and.arrow.down")
+                        .font(.system(size: 13, weight: .semibold)).foregroundColor(.white))
+                    .allowsHitTesting(false)
+            }
+        }
+        .onDrop(of: [.fileURL], isTargeted: $surukleniyor) { birak($0) }
         .onAppear { odak = true }
     }
 }
