@@ -658,7 +658,7 @@ class Gecmis:
     def isle(self, m):
         t, metin = m.get("tip"), m.get("metin") or ""
         if t == "kullanici":
-            self._ekle(**{"tur": "ben", "metin": metin}); self.idx, self.ofset, self.son = None, 0, ""
+            self._ekle(**{"tur": "ben", "metin": metin}, **({"gizli": True} if m.get("gizli") else {})); self.idx, self.ofset, self.son = None, 0, ""
             self.tur_bas = len(self.mesajlar)
         elif t == "secenekler":
             # her soru grubu kendi balonuna (soru cümlesini içeren Paşam mesajı; bulunamazsa turun son mesajı) yazılır:
@@ -957,7 +957,7 @@ SIRA_SINIR = 20
 
 def sira_disari():
     return [{"id": x["id"], "metin": x["gorunen"], "kaynak": x["kaynak"], "zaman": x["zaman"],
-             **({"gid": x["gid"]} if x.get("gid") else {})} for x in sira]
+             **({"gid": x["gid"]} if x.get("gid") else {})} for x in sira if not x.get("gizli")]
 
 
 def sira_yayinla():
@@ -970,7 +970,7 @@ def mesgul_mu():
     return bool(sira) or baslatilan[0] > 0 or (beyin.kilit.locked() and not beyin.ses_bekliyor)
 
 
-def kullanici_mesaji(metin, k, hedef, sesli, ekler=(), sirala=False, gid=None):
+def kullanici_mesaji(metin, k, hedef, sesli, ekler=(), sirala=False, gid=None, gizli=False):
     """Bütün kullanıcı mesajları buradan geçer: boştaysa hemen sorulur, meşgulse sıraya girer.
     hedef: sesin çalınacağı yer (mac/telefon); k: kaynak (telefon/carplay/mac).
     gid: istemcinin verdiği mesaj kimliği ('kullanici' / 'sira' yayınlarında geri gider, telefon balonunu eşler).
@@ -982,7 +982,7 @@ def kullanici_mesaji(metin, k, hedef, sesli, ekler=(), sirala=False, gid=None):
     is_ = {"id": os.urandom(5).hex(), "metin": metin, "gorunen": (metin if metin else "") +
            (f" 📎{len(ekler)}" if ekler else ""), "kaynak": k, "hedef": hedef,
            "etiket": kaynak_etiketi(k, sesli), "ekler": ekler, "notlar": notlar_, "zaman": int(time.time()),
-           "gid": gid}
+           "gid": gid, "gizli": gizli}
     if sirala or mesgul_mu():
         if len(sira) >= SIRA_SINIR:
             gonder(tip="bilgi", metin="Sıra dolu, önce bekleyenler bitsin."); return "dolu"
@@ -1005,7 +1005,7 @@ async def _sira_calistir(is_, baslatildi=False):
         gonder(tip="medya", oge=medya_disari(o))
     beyin.notlar.extend(is_["notlar"])
     try:
-        await beyin.sor(is_["metin"], kaynak=is_["hedef"], etiket=is_["etiket"], gid=is_.get("gid"))
+        await beyin.sor(is_["metin"], kaynak=is_["hedef"], etiket=is_["etiket"], gid=is_.get("gid"), gizli=is_.get("gizli", False))
     except Exception:
         traceback.print_exc()
 
@@ -1149,7 +1149,7 @@ def gorunur_gecmis(mesajlar):
     for x in mesajlar:
         if x.get("tur") == "ben":
             g = gorunur_metin(x.get("metin"))
-            if not g: continue
+            if not g or x.get("gizli"): continue   # seçenek düğmesi cevabı: sohbette balon yok
             if g != x.get("metin"): x = {**x, "metin": g}
         cikti.append(x)
     return cikti
@@ -1990,7 +1990,7 @@ class Beyin:
             self._durum("konusuyor"); await asyncio.sleep(0.2)
         if tur == self.tur: durum_ayarla("bekliyor")
 
-    async def sor(self, soru, kaynak="mac", etiket=None, gid=None):
+    async def sor(self, soru, kaynak="mac", etiket=None, gid=None, gizli=False):
         """etiket: Paşam'a giden mesajın başına eklenen "[Kaynak: ...]" (balonda/geçmişte görünmez)."""
         self.k.hedef = kaynak
         # Önceki cevap hâlâ akıyorsa onu kes: iki tur aynı kuyruktan okursa metinler karışıyor,
@@ -2004,6 +2004,7 @@ class Beyin:
             self.tur += 1
             self.etiket = etiket
             self.gid = gid
+            self.gizli = gizli
             benim = self.tur
             try:
                 return await self._sor(soru, benim)
@@ -2030,7 +2031,7 @@ class Beyin:
         if not tekrar:
             self._secenek([])
             gid = getattr(self, "gid", None)
-            self._gonder(tip="kullanici", metin=soru, **({"gid": gid} if gid else {}))
+            self._gonder(tip="kullanici", metin=soru, **({"gid": gid} if gid else {}), **({"gizli": True} if getattr(self, "gizli", False) else {}))
             self._onceki_oturum = self.oturum
         self._durum("dusunuyor")
         self._islem(True)
@@ -2834,7 +2835,7 @@ async def baglanti(ws, telefon=False):
                     gonder(tip="secenek_cevap", yanitlar=yanitlar, kimlik=str(m.get("secenek_kimlik") or "")[:64])
                 sonuc = kullanici_mesaji(metin, kaynak_bul(m, ws, telefon), kaynak, sesli=bool(m.get("sesli")), ekler=ekler,
                                          sirala=durum["ad"] in ("dinliyor", "yaziya_ceviriyor"),   # Mac mikrofonu açıkken araya girmesin
-                                         gid=gid)
+                                         gid=gid, gizli=bool(yanitlar))   # seçenek cevabı: servise gider, balon çıkmaz
                 if gid:
                     if sonuc != "dolu": kimlik_kaydet(gid, sonuc)   # sıra doluysa telefon sonra yeniden deneyebilsin
                     await onayla(ws, gid, sonuc)

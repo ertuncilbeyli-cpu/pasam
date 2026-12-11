@@ -763,7 +763,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
           // telefondan giden mesaj: aynı kimlikli balon zaten varsa (onay önce geldi) yinelenmez
           const gid = typeof o.gid === 'string' && o.gid ? o.gid : null;
           const gidenEk = gid ? gidenRef.current.find((y) => y.gid === gid)?.medya : undefined;
-          setMesajlar((m) => (gid && m.some((x) => x.id === gid)
+          setMesajlar((m) => (o.gizli ? m : gid && m.some((x) => x.id === gid)   // gizli: seçenek cevabı, balon yok
             ? m.map((x) => (x.id === gid ? { ...x, metin: o.metin ?? x.metin } : x))
             : [...m, { id: gid ?? yeniId(), tur: 'ben', metin: o.metin ?? '', zaman: Date.now(), ekler: gidenEk }]));
           if (gid) setGiden((l) => (l.some((x) => x.gid === gid) ? l.filter((x) => x.gid !== gid) : l));
@@ -779,7 +779,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
             ? { ...y, durum: 'hata', neden: o.sonuc === 'dolu' ? 'sıra dolu' : 'Paşam şu an alamadı' } : y)));
         } else if (o.sonuc === 'basladi') {
           // tur hemen başladı: balon sohbete geçer ('kullanici' gelince yinelenmez)
-          setMesajlar((m) => (m.some((y) => y.id === gid) ? m : [...m, { id: gid, tur: 'ben', metin: x.metin, zaman: x.olusma, ekler: x.medya }]));
+          if (!x.govde.secenek_kimlik) setMesajlar((m) => (m.some((y) => y.id === gid) ? m : [...m, { id: gid, tur: 'ben', metin: x.metin, zaman: x.olusma, ekler: x.medya }]));
           setGiden((l) => l.filter((y) => y.gid !== gid));
         } else if (x.tip === 'ses_akis_bitti' && o.sonuc === 'eksik') {
           // akış parçası kaybolmuş (bağlantı koptu / servis yeniden başladı): aynı kayıt m4a olarak eski yoldan gider
@@ -1842,7 +1842,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
               extraData={`${okunanId}|${canliId}|${bekleyenId}|${JSON.stringify(secimler)}`}
               contentContainerStyle={{ padding: 12, gap: 8 }}
               // ters listede başlık en altta: sırada bekleyen mesajlar son mesajın altında soluk balon olarak
-              ListHeaderComponent={sira.length || giden.length ? (
+              ListHeaderComponent={sira.length || giden.some((y) => !y.govde.secenek_kimlik) ? (
                 <View style={{ gap: 8, marginTop: 8 }}>
                   {sira.map((x) => (
                     <View key={x.id}>
@@ -1857,7 +1857,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
                     </View>
                   ))}
                   {/* giden mesajlar: servis onaylayana kadar durumuyla; gönderilemeyene dokununca tekrar denenir */}
-                  {giden.map((x) => (
+                  {giden.filter((x) => !x.govde.secenek_kimlik).map((x) => (
                     <View key={x.gid}>
                       <View style={[s.siraSatir, { paddingLeft: 48 }]}>
                         {x.durum === 'hata' && (
