@@ -28,6 +28,10 @@ PROJELER_KLASORU="$HOME/Projects"
 # Sonradan Paşam'a "projeleri tara" ya da "taramayı kapat" demen yeter.
 PROJE_TARAMA=""
 
+# Akıllı ev: TV, priz, ampul gibi cihazlar bağlansın mı? (evet | hayir | boş = Paşam ilk sohbette bir kez sorar)
+# Cihaz listesi ve anahtarlar yalnız bu bilgisayarda ($PASAM_EV/akilli-ev/) durur. Tarif: servis/akilli_ev_kurulum.md
+AKILLI_EV=""
+
 # Paşam bilgisayarda komut çalıştırıp dosya yazabilsin mi? (evet | hayir)
 # "hayir" derseniz yalnız okur. Tehlikeli komutlar (sudo, toplu silme vb.) her durumda kapalıdır.
 ISLEM_YETKISI="evet"

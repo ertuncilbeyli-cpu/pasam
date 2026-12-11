@@ -61,6 +61,9 @@ Bilgisayarın teknik özelliklerini (işlemci, macOS sürümü, disk) **sorma**,
    - Ajanlar (uzun işleri arka planda yapan ayrı Claude oturumları)
    - Uyku ve planlı uyanma (yalnız Mac)
    - Proje haritası (projelerini tarayıp tek satırlık özet çıkarma; aşağıdaki onay kuralına bak)
+   - Akıllı ev: aynen sor: **"Akıllı ev aletlerini ve TV'ni de bağlamak ister misin?"** (TV, priz, ampul…;
+     Paşam'dan sesle aç/kapat, TV sesi ve kanalı). Cevabı `AKILLI_EV`'e yaz (evet | hayir); kurulumu 1. bölümün
+     7. adımında yaparsın.
    - Bilgisayarda işlem yetkisi (komut çalıştırma, dosya yazma) mı, yalnız okuma mı?
 4. **Telefon uygulaması istiyorsa: telefonu iPhone mu, Android mi?**
 5. **iPhone ise: Apple Developer hesabı var mı?** (Aşağıdaki "iPhone yolu"na göre ilerle.)
@@ -110,6 +113,14 @@ yap: hiçbir şey taranmaz; kullanıcı sonra Paşam'a "projeleri tara" demekle 
    claude.ai > Ayarlar > Bağlayıcılar sayfasını sen Chrome'da aç, Gmail ve Google Drive'ın bağla düğmesine
    bas; Google hesabı seçimi ve izin onayı kullanıcıda. Paşam bunları yalnız okur.
 6. **Hitap:** 0. adımda başka hitap istendiyse `~/CLAUDE.md` satırını şimdi ekle.
+7. **Akıllı ev** (`AKILLI_EV="evet"` ise): [servis/akilli_ev_kurulum.md](servis/akilli_ev_kurulum.md) tarifini oku ve
+   uygula. Kullanıcıya her cihazın ne olduğunu, marka/modelini, odasını ve **hangi uygulamayla kullandığını**
+   (eWeLink, Tuya/Smart Life, SmartThings, Mi Home, Google Home, Apple Ev, LG ThinQ, Hue…) sor; en kolay yolu
+   kendin seç (önce yerel ağ / resmi API ya da hazır açık kaynak kütüphane, sonra bulut API, en son Home Assistant /
+   Kısayollar / Homebridge köprüsü) ve kurulumu sen yap. Araç: `"$PASAM_EV/servis/akilli_ev.py"`. Cihaz listesi
+   `$PASAM_EV/akilli-ev/cihazlar.json`, anahtarlar `$PASAM_EV/akilli-ev/.secrets` (izin 600) içinde durur; ikisi de
+   repoya girmez, anahtar değerlerini ekrana yazma (`gizli-yaz --panodan`). Kullanıcı şimdi istemezse ya da
+   `AKILLI_EV` boşsa Paşam ilk sohbette bir kez kendisi sorar; sonradan "akıllı evimi bağla" demek de yeter.
 
 ## 2. Telefon bağlantısı (iPhone ve Android için ortak)
 

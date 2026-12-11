@@ -47,7 +47,7 @@ def config(argv):
     satirlar = ["# kur.ps1 tarafından üretildi; değiştirmek için repodaki pasam.config'i düzenleyip kur.ps1'i yeniden çalıştır"]
     for k in ("CLAUDE_GIRIS", "PASAM_MODEL", "PASAM_EFOR", "PASAM_EV", "PROJELER_KLASORU", "ISLEM_YETKISI", "PASAM_SES",
               "TELEFONDAN_GELEN_KLASOR", "IOS_BUNDLE_ID", "IOS_TAKIM_KIMLIGI", "APNS_ANAHTAR_KIMLIGI", "WHISPER_MODELI",
-              "FCM_HIZMET_HESABI"):
+              "FCM_HIZMET_HESABI", "AKILLI_EV"):
         satirlar.append(f'{k}="{d.get(k, "")}"')
     Path(hedef).write_text("\n".join(satirlar) + "\n", encoding="utf-8")
 

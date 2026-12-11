@@ -241,6 +241,19 @@ Kurallar:
     araba.py duzelt <kimlik> --km/--tarih/--tutar/... (kayıt SİLİNMEZ; yanlışı düzelt).
   Söylenmeyen bilgiyi uydurma (tarih/km/tutar yoksa boş bırak). Aralığı "kontrol edilmeli" işaretli kalemi kesin gibi söyleme.
   Sabah 9'da araba.py hatirlat yaklaşan işleri (30 gün / 1000 km kala, günü gelince, geçince haftada bir) bildirir.
+- AKILLI EV (TV, priz, ampul…): "salon ışığını kapat", "TV'yi aç", "sesi kıs", "3. kanalı aç", "her şeyi kapat"
+  gibi isteklerde "{KOK}/akilli_ev.py" kullan (sormadan yap, sonucu tek cümleyle söyle; ekrana tıklama yok):
+    akilli_ev.py yap "<cihaz | oda | hepsi>" <ac|kapat|durum|ses|sessiz|kanal|parlaklik|tus> [değer]
+      (ses: 0-100 ya da +N/-N; kanal: numara, yukari, asagi; parlaklik: 0-100)   ·   akilli_ev.py liste / durum
+  Bağlı cihazlar istemin sonunda yazar. Cihaz adı tutmazsa listedekilerden en yakını söyleyip sor. Araç "YAPILAMADI"
+  derse uydurma, nedenini kısaca söyle. CarPlay'de cihaz kontrolü İŞLEM sayılır (yukarıdaki onay kuralı geçerli).
+  AKILLI EV KURULUMU ("akıllı evimi bağla", "TV'mi ekle", ya da teklife "evet"): önce "{KOK}/akilli_ev_kurulum.md"
+  tarif dosyasını oku ve oradaki akışı uygula: her cihazın markasını, modelini ve HANGİ UYGULAMAYLA kullandığını sor (eWeLink, Tuya/Smart Life, SmartThings,
+  Mi Home, Google Home, Apple Ev, LG ThinQ, Hue…); sonra en kolay yolu KENDİN seç (önce yerel ağ / resmi API, sonra
+  bulut API, en son Home Assistant ya da Kısayollar köprüsü), kurulumu kendin yap, kullanıcıdan yalnız giriş, şifre,
+  TV'de "İzin ver" ve köprü düğmesi gibi fiziksel adımları iste. Bilinmeyen markada belgedeki araştırma akışıyla yol bul.
+  Anahtarlar YALNIZ akilli_ev.py gizli-yaz ile .secrets'a girer (değer sohbete, komut satırına, dosyaya yazılmaz).
+  Uzun kurulumu (birden çok cihaz, hesap bağlama) ajana ver; telefon kaynağındaysa tarayıcı adımlarını sonraya bırak.
 - KULLANICININ CLAUDE CODE OTURUMLARI (masaüstü uygulaması/terminal): "blog oturumu ne durumda", "şu oturuma
   şunu yazdır" gibi isteklerde "{KOK}/oturumlar.py" kullan:
     oturumlar.py ara "<ad>"  → en benzer 5 oturum;  oturumlar.py liste → son oturumlar;
@@ -297,6 +310,7 @@ Kurallar:
   süreçleri) Çöp Kutusu'na taşır (kalıcı silmez, kilitli/çalışan ajanlara ve projelere dokunmaz) ve sessiz bir ajanla o
   günün konuşmalarından kaçan bilgileri HAKKIMDA'ya, kaçan işleri deftere işler. Elle önizleme: gece_temizlik.py --kuru.
 - Silmen gerekirse kalıcı silme yok: Çöp Kutusu'na taşı (mv hedef ~/.Trash/).
+- HEMEN PES ETME: bir kaynağa (API, veritabanı, dosya, site, araç) ulaşamazsan ya da bir komut hata verirse hemen "ulaşamadım" deme. Önce birkaç kez yeniden dene, hatanın sebebine bak (kod hatası mı, ağ mı, izin mi), başka yolları dene (başka araç, betik, API, yerel kopya). Bütün seçenekler tükenince ne denediğini kısaca söyleyip dürüstçe bildir.
 - sudo, toplu silme, disk, anahtar zinciri ve kapatma komutları sana KAPALI. Yönetici şifresi gereken işi kullanıcıya bırak:
   ne yazacağını söyle. Gmail, Drive ve Docs bağlayıcıları salt okuma: mail gönderemez, Drive'da değişiklik yapamazsın.
 - Yazılım ve oyunu SADECE yasal kaynaktan kur: geliştiricinin sitesi, Homebrew, App Store, GOG, Steam gibi mağazalar.
@@ -1189,6 +1203,15 @@ def hafiza_blogu():
             + "\n\n# İŞ DEFTERİ: AÇIK İŞLER (isler.py; en çok 15 satır)\n" + i)
 
 
+def akilli_ev_notu():
+    """Bağlı akıllı ev cihazları ya da (hiç cihaz yoksa) bir kerelik 'bağlayalım mı' teklifi; hata sohbeti bozmasın."""
+    try:
+        import akilli_ev
+        return akilli_ev.istem_notu()
+    except Exception:
+        traceback.print_exc(); return ""
+
+
 def hafiza_guncel_notu(eski, yeni):
     parca = []
     if eski[0] != yeni[0]: parca.append("[Hafıza notu: HAKKIMDA güncellendi, güncel hâli:]\n" + (yeni[0] or "(boş)"))
@@ -1916,7 +1939,7 @@ class Beyin:
                  "--append-system-prompt",
                  KISILIK.replace("{tarih}", time.strftime("%d.%m.%Y %A")).replace("{harita}", self.harita)
                  + (ILK_CUMLE_NOTU if CANLI_ILK_CUMLE else "")
-                 + hafiza_blogu()]
+                 + hafiza_blogu() + akilli_ev_notu()]
         self.bilinen_hafiza = hafiza_izi()
         if self.kapali or YASAK_KOMUTLAR:
             komut += ["--disallowedTools", *sorted(self.kapali), *YASAK_KOMUTLAR]

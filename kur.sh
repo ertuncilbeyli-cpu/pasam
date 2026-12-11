@@ -260,7 +260,7 @@ config_yaz() {  # $PASAM_EV/pasam.config: değişkenleri açılmış hâliyle (s
   {
     print -r -- "# kur.sh tarafından $REPO/pasam.config'ten üretildi; değiştirmek için onu düzenleyip ./kur.sh çalıştır"
     for v in CLAUDE_GIRIS PASAM_MODEL PASAM_EFOR PASAM_EV PROJELER_KLASORU ISLEM_YETKISI PASAM_SES \
-             TELEFONDAN_GELEN_KLASOR IOS_BUNDLE_ID IOS_TAKIM_KIMLIGI APNS_ANAHTAR_KIMLIGI FCM_HIZMET_HESABI; do
+             TELEFONDAN_GELEN_KLASOR IOS_BUNDLE_ID IOS_TAKIM_KIMLIGI APNS_ANAHTAR_KIMLIGI FCM_HIZMET_HESABI AKILLI_EV; do
       print -r -- "$v=\"${(P)v:-}\""
     done
   } > "$PASAM_EV/pasam.config"
