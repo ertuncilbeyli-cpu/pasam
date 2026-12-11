@@ -4,7 +4,7 @@
 import { ActionSheetIOS, alertPrompt, AndroidKatman } from './AndroidKatman';   // Android karşılıkları
 import Svg, { Path } from 'react-native-svg';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator, Alert, Animated, AppState, Image, FlatList, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, Pressable,
   StyleSheet, Switch, Text, TextInput, View,
@@ -16,6 +16,7 @@ import { bildirimDokunusu, pushTokenAl, rozetiSil } from './Bildirim';
 import { NotDefteri, type NotBaslik } from './Notlar';
 import { Goruntuleyici, MedyaArsivi, MedyaBalon, medyaAdresi, videoDurumu, type MedyaOge } from './Medya';
 import { LinkKarti } from './LinkKarti';
+import { AjanKarti, BitenSatir, type AjanIlerleme } from './AjanKarti';
 import { MacEkrani, MacEkraniSimge, type EkranDinleyici } from './MacEkrani';
 import { CanliAyar } from './CanliEtkinlik';
 import { canliGuncelle } from './CanliBildirim';
@@ -41,7 +42,39 @@ type Baglanti = { id: string; tur: string; kisi: string; numara: string; url: st
 // Paşam'ın [[SECENEK]] sorusu: her soru ayrı grup, sorunun geçtiği mesajın altında düğmeler (cevap: işaretlenmiş seçim)
 type SecenekGrup = { soru: string; secenekler: string[]; cevap?: string };
 type Mesaj = { id: string; tur: 'ben' | 'o' | 'bilgi' | 'hata' | 'medya' | 'baglanti'; metin: string; medya?: MedyaOge; zaman?: number; baglanti?: Baglanti;
-  secenek?: SecenekGrup[] };
+  secenek?: SecenekGrup[]; ekler?: MedyaOge[] };
+// Mesajla gönderilen ekler balonda metnin ÜSTÜNDE görünsün: servis ekleri ayrı 'medya' (kimden: ben) kaydı olarak yollar
+// (geçmişte mesajdan önce, canlıda sonra gelir); metindeki "📎N" işaretine göre o 'ben' mesajına bağlanır.
+const EK_ISARET = /\s*📎\s?(\d+)(?: dosya)?\s*$/;
+const ekSayisi = (m: Mesaj) => Number(m.metin.match(EK_ISARET)?.[1] ?? 0);
+function ekleriBirlestir(m: Mesaj[]): Mesaj[] {
+  const ekli = new Set(m.flatMap((x) => x.ekler?.map((e) => e.id) ?? []));
+  const out: Mesaj[] = [];
+  let bekleyen: Mesaj[] = [];
+  for (const x of m) {
+    if (x.tur === 'medya' && x.medya?.kimden === 'ben') {
+      if (ekli.has(x.medya.id)) continue;   // aynı ek mesajın kendi listesinde zaten var
+      const son = out[out.length - 1];
+      if (!bekleyen.length && son?.tur === 'ben' && (son.ekler?.length ?? 0) < ekSayisi(son)) {
+        out[out.length - 1] = { ...son, ekler: [...(son.ekler ?? []), x.medya] }; continue;
+      }
+      bekleyen.push(x); continue;
+    }
+    if (x.tur === 'ben' && bekleyen.length) {
+      const eksik = ekSayisi(x) - (x.ekler?.length ?? 0);
+      if (eksik > 0) {
+        const al = bekleyen.slice(-eksik);
+        out.push(...bekleyen.slice(0, bekleyen.length - al.length)); bekleyen = [];
+        out.push({ ...x, ekler: [...(x.ekler ?? []), ...al.map((b) => b.medya!)] }); continue;
+      }
+    }
+    out.push(...bekleyen); bekleyen = [];
+    out.push(x);
+  }
+  out.push(...bekleyen);
+  return out;
+}
+const ekMetni = (m: Mesaj) => (m.ekler?.length ? m.metin.replace(EK_ISARET, '').replace(/^📎 \d+ dosya$/, '').trim() : m.metin);
 const sadeMetin = (t: string) => t.replace(/[*_`#>]+/g, '').replace(/\s+/g, ' ').trim().toLocaleLowerCase('tr');
 // seçenek gruplarını mesajlara yerleştir: son kullanıcı mesajından sonraki Paşam balonlarından sorunun geçtiğine
 // (bulunamazsa sonuncusuna). Aynı soru o balonda zaten varsa (yeniden bağlanınca tekrar gelir) eklenmez.
@@ -88,7 +121,8 @@ const secenekIsaretle = (m: Mesaj[], yanitlar: SecenekYanit[]): Mesaj[] => {
 // Tek sohbet var (sohbet listesi yok). Ajan = bir Claude Code oturumu; aynı oturumu sürdüren çalışmalar tek satır.
 type Ekran = 'sohbet' | 'medya' | 'ajanlar' | 'ajan' | 'notlar';
 type AjanOzet = { id: string; ad: string; klasor: string; basla?: number; bitis?: number | null; aktif: boolean; son: number; kayit: boolean;
-  konu?: string; ozet?: string; ad_verildi?: boolean; arsiv?: boolean; kilitli?: boolean; calisma?: number; model_efor?: string };
+  konu?: string; ozet?: string; ad_verildi?: boolean; arsiv?: boolean; kilitli?: boolean; calisma?: number; model_efor?: string;
+  oturum?: string; ilerleme?: AjanIlerleme; onay?: string };
 type AjanOlay = { tur: 'ben' | 'o' | 'arac' | 'sonuc' | 'bilgi'; metin: string; zaman?: number | null; hata?: boolean };
 // Öndeyken sessiz anahtarına uyar (iOS "ambient"). Arka plana geçerken "playback"e döner ki konuşma sürsün
 // (iOS'ta arka planda çalabilen mod sessiz anahtarını yok sayar; ikisi birden mümkün değil).
@@ -105,6 +139,7 @@ type GidenDurum = 'bekliyor' | 'gonderiliyor' | 'iletildi' | 'hata';
 type Giden = {
   gid: string; tip: 'yaz' | 'ses_kaydi' | 'ses_akis_bitti'; govde: Record<string, unknown>; metin: string; durum: GidenDurum;
   olusma: number; deneme: number; sonDeneme: number; bekleme: number; onay?: number; neden?: string;
+  medya?: MedyaOge[];   // mesajla giden ekler (balonda metnin üstünde gösterilir)
 };
 const GIDEN_DOSYASI = new File(Paths.document, 'giden.json');
 // Sesli mesaj ayarı: "Sessizlikte otomatik gönder" (varsayılan açık). Yalnız akışlı kayıt (yerel modül) varken çalışır.
@@ -517,6 +552,12 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
   const ekranDinleyici = useRef<EkranDinleyici>(null);
   const [medyalar, setMedyalar] = useState<MedyaOge[] | null>(null);
   const [acikMedya, setAcikMedya] = useState<MedyaOge | null>(null);
+  const [acikMedyaListesi, setAcikMedyaListesi] = useState<MedyaOge[] | undefined>(undefined);
+  // galeri: açılan medya + yana kaydırınca geçilecek liste (sohbetteki / arşivdeki / not başlığındaki bütün medya)
+  const medyaAc = (o: MedyaOge, liste?: MedyaOge[]) => { setAcikMedyaListesi(liste); setAcikMedya(o); };
+  const gorunenMesajlar = useMemo(() => ekleriBirlestir(mesajlar), [mesajlar]);
+  const sohbetMedyalari = useMemo(() => gorunenMesajlar.flatMap((x) => (x.tur === 'medya' && x.medya ? [x.medya] : x.ekler ?? [])), [gorunenMesajlar]);
+  const sohbetMedyaAc = (o: MedyaOge) => medyaAc(o, sohbetMedyalari);
   const [ortam, setOrtam] = useState('');
   const [klavye, setKlavye] = useState(false);
   const seviye = useRef(0);
@@ -721,9 +762,10 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         {
           // telefondan giden mesaj: aynı kimlikli balon zaten varsa (onay önce geldi) yinelenmez
           const gid = typeof o.gid === 'string' && o.gid ? o.gid : null;
+          const gidenEk = gid ? gidenRef.current.find((y) => y.gid === gid)?.medya : undefined;
           setMesajlar((m) => (gid && m.some((x) => x.id === gid)
             ? m.map((x) => (x.id === gid ? { ...x, metin: o.metin ?? x.metin } : x))
-            : [...m, { id: gid ?? yeniId(), tur: 'ben', metin: o.metin ?? '', zaman: Date.now() }]));
+            : [...m, { id: gid ?? yeniId(), tur: 'ben', metin: o.metin ?? '', zaman: Date.now(), ekler: gidenEk }]));
           if (gid) setGiden((l) => (l.some((x) => x.gid === gid) ? l.filter((x) => x.gid !== gid) : l));
         }
         cevap.current = yeniTutucu(); break;
@@ -737,7 +779,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
             ? { ...y, durum: 'hata', neden: o.sonuc === 'dolu' ? 'sıra dolu' : 'Paşam şu an alamadı' } : y)));
         } else if (o.sonuc === 'basladi') {
           // tur hemen başladı: balon sohbete geçer ('kullanici' gelince yinelenmez)
-          setMesajlar((m) => (m.some((y) => y.id === gid) ? m : [...m, { id: gid, tur: 'ben', metin: x.metin, zaman: x.olusma }]));
+          setMesajlar((m) => (m.some((y) => y.id === gid) ? m : [...m, { id: gid, tur: 'ben', metin: x.metin, zaman: x.olusma, ekler: x.medya }]));
           setGiden((l) => l.filter((y) => y.gid !== gid));
         } else if (x.tip === 'ses_akis_bitti' && o.sonuc === 'eksik') {
           // akış parçası kaybolmuş (bağlantı koptu / servis yeniden başladı): aynı kayıt m4a olarak eski yoldan gider
@@ -985,12 +1027,14 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
     // meşgulken mesaj serviste sıraya girer: o an okunan cevabı kesme (yeni tur başlayınca 'kullanici' ile susar)
     if (!mesgul) ses.sustur();
     const ekIdleri = hazirEkler.map((e) => e.oge!.id);
-    gidenEkle('yaz', { metin: t, ekler: ekIdleri, kaynak: 'telefon' }, t || `📎 ${ekIdleri.length} dosya`);
+    gidenEkle('yaz', { metin: t, ekler: ekIdleri, kaynak: 'telefon' }, t || `📎 ${ekIdleri.length} dosya`, ONAY_SURESI,
+      hazirEkler.map((e) => e.oge!));
     setYazi(''); setEkler([]);
   };
   // mesaj hemen sohbette (giden balonu) görünür; bağlantı varsa yollanır, yoksa kuyrukta bekler
-  const gidenEkle = (tip: Giden['tip'], govde: Record<string, unknown>, metin: string, bekleme = ONAY_SURESI) => {
-    const x: Giden = { gid: gidenKimlik(), tip, govde, metin, durum: 'bekliyor', olusma: Date.now(), deneme: 0, sonDeneme: 0, bekleme };
+  const gidenEkle = (tip: Giden['tip'], govde: Record<string, unknown>, metin: string, bekleme = ONAY_SURESI, medya?: MedyaOge[]) => {
+    const x: Giden = { gid: gidenKimlik(), tip, govde, metin, durum: 'bekliyor', olusma: Date.now(), deneme: 0, sonDeneme: 0, bekleme,
+      ...(medya?.length ? { medya } : {}) };
     setGiden((l) => [...l, x]);
     gidenYolla();
     if (Date.now() - sonAlinan.current > 15000) ping();   // uzun süredir ses yoksa bağlantıyı da yokla
@@ -1368,7 +1412,12 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
     if (item.tur === 'ben')
       return (
         <View style={s.benSatir}>
-          <Text style={[s.balon, s.benBalon]} onLongPress={() => metinMenusu(item.metin)}>{item.metin}</Text>
+          {!!item.ekler?.length && (
+            <View style={s.ekKutu}>
+              {item.ekler.map((e) => <MedyaBalon key={e.id} oge={e} ws={adres} ac={sohbetMedyaAc} />)}
+            </View>
+          )}
+          {!!ekMetni(item) && <Text style={[s.balon, s.benBalon]} onLongPress={() => metinMenusu(item.metin)}>{ekMetni(item)}</Text>}
           <LinkKarti metin={item.metin} ws={adres} sag />
           {!!saat && <Text style={[s.saat, { textAlign: 'right' }]}>{saat}</Text>}
         </View>
@@ -1396,7 +1445,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
     if (item.tur === 'medya' && item.medya)
       return (
         <View style={item.medya.kimden === 'ben' ? s.benSatir : { alignItems: 'flex-start', paddingRight: 48 }}>
-          <MedyaBalon oge={item.medya} ws={adres} ac={setAcikMedya} />
+          <MedyaBalon oge={item.medya} ws={adres} ac={sohbetMedyaAc} />
           {!!saat && <Text style={s.saat}>{saat}</Text>}
         </View>
       );
@@ -1449,13 +1498,35 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
     setArsivdekiler((l) => l.filter((x) => x.id !== item.id || !k));
     gonder({ tip: 'ajan_kilit', id: item.id, kilitli: k });
   };
+  // kart/satıra uzun basınca: adlandır, kilitle, sil (çalışan ajan silinmez)
+  const ajanMenusu = (item: AjanOzet) => {
+    Haptics.selectionAsync().catch(() => {});
+    Alert.alert(item.ad, item.konu || undefined, [
+      { text: 'Adlandır', onPress: () => ajanAdlandir(item) },
+      { text: item.kilitli ? 'Kilidi aç' : 'Kilitle (otomatik silinmesin)', onPress: () => ajanKilit(item) },
+      ...(!item.aktif ? [{ text: 'Sil', style: 'destructive' as const, onPress: () => ajanSil(item) }] : []),
+      { text: 'Vazgeç', style: 'cancel' as const },
+    ]);
+  };
+  // onay bekleyen ajana cevap: Paşam'a mesaj olarak gider (o, ajanı aynı oturumla sürdürür); kart kapanır
+  const onayKapat = (item: AjanOzet) => {
+    setAjanListesi((l) => l?.map((x) => (x.id === item.id ? { ...x, onay: undefined } : x)) ?? l);
+    gonder({ tip: 'ajan_onay_yanit', id: item.id });
+  };
+  const ajanaCevap = (item: AjanOzet, cevap: string) => {
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    onayKapat(item);
+    const t = `"${item.ad}" ajanının sorusuna cevabım: ${cevap}${item.oturum ? ` (ajan oturumu ${item.oturum}; aynı oturumla sürdür)` : ''}`;
+    gidenEkle('yaz', { metin: t, ekler: [], kaynak: 'telefon' }, t);
+    setEkran('sohbet');
+  };
   const goster: Ekran = ekran;
   const sekme = (e: Ekran) => {
     setEkran((x) => (x === e ? 'sohbet' : e));
     if (e === 'medya') gonder({ tip: 'medya_listesi' });
     if (e === 'notlar') { Keyboard.dismiss(); gonder({ tip: 'notlar' }); }
   };
-  const tersMesajlar = mesajlar.slice().reverse();
+  const tersMesajlar = gorunenMesajlar.slice().reverse();
   const ajanSatiri = (item: AjanOzet) => {
     const ozet = item.ozet || item.konu || '';
     return (
@@ -1600,9 +1671,9 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
           <Pressable onPress={menuyeDon} hitSlop={12} accessibilityLabel="Ana menüye dön"><Text style={s.geri}>‹</Text></Pressable>
           <Text style={s.ad}>Not defteri</Text>
         </View>
-        <NotDefteri adres={adres} basliklar={notBasliklar} gonder={gonder} medyaAc={setAcikMedya}
+        <NotDefteri adres={adres} basliklar={notBasliklar} gonder={gonder} medyaAc={medyaAc}
           susturt={() => ses.sustur()} sesAyari={SES_AYARI} />
-        <Goruntuleyici oge={acikMedya} ws={adres} kapat={() => setAcikMedya(null)} />
+        <Goruntuleyici oge={acikMedya} liste={acikMedyaListesi} ws={adres} kapat={() => setAcikMedya(null)} />
       </KeyboardAvoidingView>
     );
 
@@ -1653,19 +1724,47 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
         </Pressable>
       </View>
 
-      {goster === 'ajanlar' ? (
+      {goster === 'ajanlar' ? (() => {
+        // çalışanlar ve onay bekleyenler kart, bugün bitenler saatli satır, daha eskiler eski satır biçiminde
+        const L = ajanListesi ?? [];
+        const bugunBas = new Date(); bugunBas.setHours(0, 0, 0, 0);
+        const calisan = L.filter((a) => a.aktif);
+        const onayda = L.filter((a) => !a.aktif && !!a.onay);
+        const bugun = L.filter((a) => !a.aktif && !a.onay && !!a.bitis && a.bitis * 1000 >= bugunBas.getTime());
+        const diger = L.filter((a) => !calisan.includes(a) && !onayda.includes(a) && !bugun.includes(a));
+        const altYazi = (a: AjanOzet) => [a.model_efor, a.klasor && a.klasor !== a.ad ? a.klasor : '', onceYazi(a.son)].filter(Boolean).join(' · ');
+        return (
         <FlatList
-          data={ajanListesi ?? []}
+          data={diger}
           keyExtractor={(x) => x.id}
           contentContainerStyle={{ padding: 12, gap: 8 }}
           ListHeaderComponent={
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 2 }}>
-              <Pressable onPress={() => setEkran('sohbet')} hitSlop={12}><Text style={s.geri}>‹</Text></Pressable>
-              <Text style={[s.gecmisBaslik, { marginBottom: 0 }]}>Ajanlar · en son etkin olan üstte</Text>
+            <View style={{ gap: 8 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 2 }}>
+                <Pressable onPress={() => setEkran('sohbet')} hitSlop={12}><Text style={s.geri}>‹</Text></Pressable>
+                <Text style={[s.sohbetAd, { flex: 1, fontSize: 22, fontWeight: '800' }]}>Ajanlar</Text>
+                {calisan.length > 0 && <Text style={[s.sohbetAlt, { color: '#86efac' }]}>{calisan.length} çalışıyor</Text>}
+              </View>
+              {calisan.map((a) => (
+                <AjanKarti key={a.id} ad={a.ad} alt={altYazi(a)} ilerleme={a.ilerleme} ac={() => ajanAc(a.id)} uzun={() => ajanMenusu(a)} />
+              ))}
+              {onayda.map((a) => (
+                <AjanKarti key={a.id} ad={a.ad} alt={altYazi(a)} onay={a.onay} ac={() => ajanAc(a.id)} uzun={() => ajanMenusu(a)}
+                  onayla={() => ajanaCevap(a, 'Onaylıyorum, devam et.')} kapat={() => onayKapat(a)}
+                  yanitla={() => Alert.prompt(a.ad, 'Ajana cevabın (Paşam iletir):', [
+                    { text: 'Vazgeç', style: 'cancel' },
+                    { text: 'Gönder', onPress: (x?: string) => { const c = (x ?? '').trim(); if (c) ajanaCevap(a, c); } },
+                  ], 'plain-text')} />
+              ))}
+              {bugun.length > 0 && <Text style={[s.gecmisBaslik, { marginTop: 8 }]}>BUGÜN BİTENLER</Text>}
+              {bugun.map((a) => (
+                <BitenSatir key={a.id} ad={a.ad} saat={saatYazi((a.bitis ?? a.son) * 1000)} ac={() => ajanAc(a.id)} uzun={() => ajanMenusu(a)} />
+              ))}
+              {diger.length > 0 && L.length > diger.length && <Text style={[s.gecmisBaslik, { marginTop: 8 }]}>DAHA ÖNCE</Text>}
             </View>
           }
           ListEmptyComponent={ajanListesi === null ? <ActivityIndicator color="#888" style={{ marginTop: 30 }} />
-            : <Text style={s.bos}>Henüz ajan yok.</Text>}
+            : L.length ? undefined : <Text style={s.bos}>Henüz ajan yok.</Text>}
           ListFooterComponent={arsivdekiler.length ? (
             <View style={{ gap: 8, marginTop: 8 }}>
               <Pressable onPress={() => setArsivAcik((x) => !x)} hitSlop={8}>
@@ -1676,7 +1775,8 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
           ) : undefined}
           renderItem={({ item }) => ajanSatiri(item)}
         />
-      ) : goster === 'ajan' ? (() => {
+        );
+      })() : goster === 'ajan' ? (() => {
         const a = ajanListesi?.find((x) => x.id === acikAjan);
         return (
           <View style={{ flex: 1 }}>
@@ -1723,10 +1823,10 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
           </View>
         );
       })() : goster === 'notlar' ? (
-        <NotDefteri adres={adres} basliklar={notBasliklar} gonder={gonder} medyaAc={setAcikMedya}
+        <NotDefteri adres={adres} basliklar={notBasliklar} gonder={gonder} medyaAc={medyaAc}
           susturt={() => ses.sustur()} sesAyari={SES_AYARI} />
       ) : goster === 'medya' ? (
-        <MedyaArsivi liste={medyalar} ws={adres} ac={setAcikMedya} sil={(id) => gonder({ tip: 'medya_sil', id })} />
+        <MedyaArsivi liste={medyalar} ws={adres} ac={(o) => medyaAc(o, medyalar ?? undefined)} sil={(id) => gonder({ tip: 'medya_sil', id })} />
       ) : (
         <View style={{ flex: 1 }} onLayout={(e) => setAlanBoy(e.nativeEvent.layout.height)}>
           {mesajlar.length === 0 && !sira.length && !giden.length ? (
@@ -1766,9 +1866,14 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
                             <Ikon ad="kapat" boyut={14} renk="#fff" kalin={2.5} />
                           </Pressable>
                         )}
-                        <Pressable style={{ flexShrink: 1 }} disabled={x.durum !== 'hata'} onPress={() => tekrarDene(x.gid)}
+                        <Pressable style={{ flexShrink: 1, alignItems: 'flex-end' }} disabled={x.durum !== 'hata'} onPress={() => tekrarDene(x.gid)}
                           accessibilityLabel={x.durum === 'hata' ? 'Gönderilemedi, tekrar dene' : undefined}>
-                          <Text style={[s.balon, s.benBalon, x.durum === 'hata' ? s.gidenHata : x.durum !== 'iletildi' && s.gidenBalon]}>{x.metin}</Text>
+                          {!!x.medya?.length && (
+                            <View style={[s.ekKutu, x.durum !== 'iletildi' && s.gidenBalon]}>
+                              {x.medya.map((e) => <MedyaBalon key={e.id} oge={e} ws={adres} ac={(o) => medyaAc(o, x.medya)} />)}
+                            </View>
+                          )}
+                          {!!(x.medya?.length ? x.metin.replace(/^📎 \d+ dosya$/, '') : x.metin) && <Text style={[s.balon, s.benBalon, x.durum === 'hata' ? s.gidenHata : x.durum !== 'iletildi' && s.gidenBalon]}>{x.metin}</Text>}
                         </Pressable>
                       </View>
                       <Text style={[s.siraEtiket, x.durum === 'hata' ? s.gidenHataEtiket : s.gidenEtiket]}>
@@ -1883,7 +1988,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
       </View>
       </>)}
       {durum === 'yaziya_ceviriyor' && <ActivityIndicator style={{ marginBottom: 6 }} color="#ffc726" />}
-      <Goruntuleyici oge={acikMedya} ws={adres} kapat={() => setAcikMedya(null)} />
+      <Goruntuleyici oge={acikMedya} liste={acikMedyaListesi} ws={adres} kapat={() => setAcikMedya(null)} />
     </KeyboardAvoidingView>
   );
 }
@@ -1965,6 +2070,7 @@ const s = StyleSheet.create({
   bilgi: { color: 'rgba(255,255,255,0.45)', fontSize: 13 },
   hata: { color: '#ff7366', fontSize: 14 },
   bos: { color: '#666', fontSize: 15, textAlign: 'center', marginTop: 40 },
+  ekKutu: { alignItems: 'flex-end', gap: 4, marginBottom: 4 },
   fazSatir: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 5 },
   fazNokta: { width: 7, height: 7, borderRadius: 3.5, shadowOpacity: 0.8, shadowRadius: 4, shadowOffset: { width: 0, height: 0 } },
   fazYazi: { color: 'rgba(255,255,255,0.6)', fontSize: 12.5, flexShrink: 1 },

@@ -195,17 +195,134 @@ def model_efor(x):
     return " · ".join(v for v in (m, e) if v)
 
 
+# ---------------- ilerleme: ajanın konuşma kaydından son adım + görev listesi ----------------
+# Claude Code'un görev listesi (TaskCreate/TaskUpdate ya da eski TodoWrite) varsa gerçek sayaç: tamamlanan/toplam ve
+# o an "in_progress" olan adım. Yoksa yüzde UYDURULMAZ: yalnız son adım yazısı + atılan adım (araç) sayısı döner,
+# telefon belirsiz çubuk gösterir. Kayıt artımlı okunur (dosya başına kalınan bayt), 5 sn'lik yoklama ucuz kalır.
+_ilerleme_onbellek = {}   # yol -> durum sözlüğü
+ONAY_KALIP = re.compile(r"\b(onay(ın|ını|layın|larsan|lıyor musun|ınla| bekli\w*)|dersen|izin ver(irsen|ir misin)|söylersen|"
+                        r"ister misin|bekliyorum|gönder(eyim mi| dersen))\b", re.I)
+
+
+def _adim_yazisi(ad, g):
+    """Araç çağrısından kısa, okunur adım yazısı."""
+    g = g or {}
+    if g.get("description"): return " ".join(str(g["description"]).split())[:90]
+    dosya = Path(str(g.get("file_path") or g.get("path") or "")).name
+    if ad == "Read": return f"Okuyor: {dosya}" if dosya else "Dosya okuyor"
+    if ad in ("Edit", "MultiEdit"): return f"Düzenliyor: {dosya}" if dosya else "Dosya düzenliyor"
+    if ad == "Write": return f"Yazıyor: {dosya}" if dosya else "Dosya yazıyor"
+    if ad in ("Grep", "Glob"): return "Kodda arıyor"
+    if ad in ("WebSearch", "WebFetch"): return "Webde arıyor"
+    if ad == "Bash": return "Komut çalıştırıyor"
+    if ad.startswith("mcp__claude-in-chrome"): return "Tarayıcıda çalışıyor"
+    if ad in ("Agent", "Task"): return "Alt ajan çalışıyor"
+    if ad == "Skill": return f"Beceri: {g.get('skill') or ''}".strip(": ")
+    return ad.replace("mcp__", "").replace("__", " · ")[:60]
+
+
+def _ilerleme_isle(d, j):
+    if j.get("isSidechain") or j.get("type") != "assistant": return
+    for b in (j.get("message") or {}).get("content") or []:
+        if not isinstance(b, dict): continue
+        if b.get("type") == "text" and b.get("text", "").strip():
+            d["son_metin"] = b["text"].strip()[-1500:]; d["son_tur"] = "metin"
+        elif b.get("type") == "tool_use":
+            ad, g = b.get("name") or "", b.get("input") or {}
+            d["son_tur"] = "arac"
+            if ad == "TaskCreate":
+                d["sayac"] += 1
+                d["gorevler"][str(d["sayac"])] = {"ad": g.get("subject") or "", "aktif": g.get("activeForm") or "", "durum": "pending"}
+            elif ad == "TaskUpdate":
+                t = d["gorevler"].get(str(g.get("taskId")))
+                if t is not None:
+                    if g.get("status") == "deleted": d["gorevler"].pop(str(g.get("taskId")), None)
+                    elif g.get("status"): t["durum"] = g["status"]
+                    if g.get("subject"): t["ad"] = g["subject"]
+                    if g.get("activeForm"): t["aktif"] = g["activeForm"]
+            elif ad == "TodoWrite" and isinstance(g.get("todos"), list):
+                d["gorevler"] = {str(i): {"ad": t.get("content") or "", "aktif": t.get("activeForm") or "", "durum": t.get("status") or "pending"}
+                                 for i, t in enumerate(g["todos"]) if isinstance(t, dict)}
+                d["sayac"] = len(d["gorevler"])
+            else:
+                d["arac"] += 1
+                d["son_adim"] = _adim_yazisi(ad, g)
+
+
+def ilerleme(f):
+    """Konuşma kaydından: {adim, tamam, toplam, arac, son_metin, son_tur}. tamam/toplam yalnız görev listesi varsa."""
+    if f is None: return None
+    yol = str(f)
+    try: boy = f.stat().st_size
+    except Exception: return None
+    d = _ilerleme_onbellek.get(yol)
+    if d is None or boy < d["ofset"]:
+        d = _ilerleme_onbellek[yol] = {"ofset": 0, "gorevler": {}, "sayac": 0, "arac": 0, "son_adim": "", "son_metin": "", "son_tur": ""}
+    if boy > d["ofset"]:
+        with open(f, "rb") as h:
+            h.seek(d["ofset"]); veri = h.read()
+        son = veri.rfind(b"\n")
+        if son >= 0:
+            for satir in veri[:son].splitlines():
+                if b'"assistant"' not in satir: continue
+                try: _ilerleme_isle(d, json.loads(satir))
+                except Exception: continue
+            d["ofset"] += son + 1
+    gorevler = list(d["gorevler"].values())
+    out = {"adim": d["son_adim"], "arac": d["arac"], "son_metin": d["son_metin"], "son_tur": d["son_tur"]}
+    if gorevler:
+        tamam = sum(1 for t in gorevler if t["durum"] == "completed")
+        simdi = next((t for t in gorevler if t["durum"] == "in_progress"), None)
+        out.update(tamam=tamam, toplam=len(gorevler))
+        if simdi: out["adim"] = simdi["aktif"] or simdi["ad"]
+    return out
+
+
+def _onay_sorusu(metin):
+    """Ajanın son sözü kullanıcıdan onay/karar istiyor mu? Son paragrafa bakar; alıntıyı döner (yoksa '')."""
+    t = (metin or "").strip()
+    if not t: return ""
+    parca = [p.strip() for p in re.split(r"\n\s*\n", t) if p.strip()]
+    son = parca[-1] if parca else t
+    son = re.sub(r"\[\[SECENEK[^\]]*\]\]", "", son).strip()
+    if "?" in son[-200:] or ONAY_KALIP.search(son[-300:]):
+        temiz = " ".join(re.sub(r"[*_`#>]+", "", son).split())
+        return temiz[-220:] if len(temiz) > 220 else temiz
+    return ""
+
+
+def onay_yanitla(kimlik):
+    """Kullanıcı onay bekleyen ajana telefondan cevap verdi (ya da kartı kapattı): bir daha 'onay bekliyor' görünmez."""
+    liste = liste_al()
+    for x in liste:
+        if x["id"] == kimlik: x["onay_yanit"] = int(time.time())
+    _kaydet(liste)
+
+
 def ozet_liste(arsiv=False):
     """Telefona / Mac'e: her ajan (oturum) bir satır; en son etkinliğe göre yeniden eskiye.
-    arsiv=True: yalnız arşivdekiler. id = ajanın en son çalışması (canlı akış onun kaydından gelir)."""
+    arsiv=True: yalnız arşivdekiler. id = ajanın en son çalışması (canlı akış onun kaydından gelir).
+    Çalışan ajanda 'ilerleme' (son adım, varsa görev sayacı); son 24 saatte biten ve son sözü soru/onay isteği olan
+    ajanda 'onay' (alıntı)."""
     liste = liste_al()
     out = []
+    simdi = time.time()
     for calismalar in _gruplar(liste).values():
         if bool(calismalar[-1].get("arsiv")) != arsiv: continue
         x = calismalar[-1]
         f = _oturum(x, liste)
         aktif = any(c.get("bitis") is None for c in calismalar)
-        out.append({"id": x["id"], "ad": x.get("ad") or "ajan", "klasor": Path(x.get("klasor") or "").name,
+        ek = {}
+        if not arsiv and f is not None and (aktif or (x.get("bitis") or 0) > simdi - 86400):
+            try: il = ilerleme(f)
+            except Exception: il = None; traceback.print_exc()
+            if il and aktif:
+                ek["ilerleme"] = {k: il[k] for k in ("adim", "arac", "tamam", "toplam") if k in il}
+            elif il and not x.get("sessiz") and (x.get("onay_yanit") or 0) < (x.get("bitis") or 0) and il["son_tur"] == "metin":
+                q = _onay_sorusu(il["son_metin"])
+                if q: ek["onay"] = q
+        out.append({**ek, "id": x["id"], "ad": x.get("ad") or "ajan", "klasor": Path(x.get("klasor") or "").name,
+                    "model": x.get("model"), "efor": x.get("efor"), "oturum": x.get("oturum"),
                     "basla": x.get("basla"), "bitis": x.get("bitis"), "aktif": aktif,
                     "son": max(_son_zaman(c, f if c is x else None) for c in calismalar), "kayit": bool(f),
                     "konu": x.get("konu") or gorev_ozeti(x.get("gorev") or ""), "ozet": x.get("sonuc") or "", "calisma": len(calismalar),

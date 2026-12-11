@@ -78,7 +78,7 @@ function DurumEtiketi({ durum, dokun }: { durum: NotDurum; dokun?: () => void })
 }
 
 export function NotDefteri({ adres, basliklar, gonder, medyaAc, susturt, sesAyari }: {
-  adres: string; basliklar: NotBaslik[] | null; gonder: (m: object) => void; medyaAc: (o: MedyaOge) => void;
+  adres: string; basliklar: NotBaslik[] | null; gonder: (m: object) => void; medyaAc: (o: MedyaOge, liste?: MedyaOge[]) => void;
   susturt: () => void; sesAyari: Partial<AudioMode>;
 }) {
   // dokununca durum anında değişsin: sunucunun yeni listesi gelene kadar yerel kopya
@@ -335,7 +335,7 @@ export function NotDefteri({ adres, basliklar, gonder, medyaAc, susturt, sesAyar
             <View style={st.balonSatir}>
               {n.medya ? (
                 <View style={[st.medyaKap, { borderColor: RENK[n.durum] }]}>
-                  <MedyaBalon oge={n.medya} ws={adres} ac={medyaAc} uzun={() => menu(n)} />
+                  <MedyaBalon oge={n.medya} ws={adres} ac={(o) => medyaAc(o, baslik.notlar.flatMap((x) => (x.medya ? [x.medya] : [])))} uzun={() => menu(n)} />
                   {!!n.metin && (
                     <Pressable onPress={() => durumYap(n, sonraki(n.durum))} onLongPress={() => menu(n)} delayLongPress={350}>
                       <Text style={[st.metin, { paddingHorizontal: 10, paddingTop: 6 }, bitti && st.bittiMetin]}><LinkliMetin metin={n.metin} uzun={() => menu(n)} /></Text>

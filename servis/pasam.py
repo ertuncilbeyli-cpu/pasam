@@ -4,7 +4,8 @@
 #
 # Arayüzden gelen:  {"tip":"dinle_basla"} {"tip":"dinle_bitir"} {"tip":"yaz","metin":".."} {"tip":"iptal"}  (tek sohbet var; sohbet listesi yok)
 # Ajanlar:          {"tip":"ajan_listesi"} {"tip":"ajan_adlandir","id","ad"} {"tip":"ajan_sil","id"} {"tip":"ajan_arsiv","id","arsiv":bool} {"tip":"ajan_kilit","id","kilitli":bool}
-#                   → {"tip":"ajan_listesi","liste":[..],"arsivdekiler":[..]}
+#                   {"tip":"ajan_onay_yanit","id"} (onay bekleyen ajanın kartı cevaplandı/kapatıldı)
+#                   → {"tip":"ajan_listesi","liste":[..],"arsivdekiler":[..]}  satırda: ilerleme{adim,arac,tamam?,toplam?} | onay
 # Arayüzden gelen (ek): {"tip":"ozetle","oturum":"local_…"}  → okunmamış oturumun son cevabını özetler
 # Arayüze giden:    {"tip":"durum","durum":"bekliyor|dinliyor|yaziya_ceviriyor|dusunuyor|konusuyor"}
 #                   {"tip":"seviye","deger":0..1}  {"tip":"kullanici","metin"}  {"tip":"bilgi","metin"}
@@ -2899,9 +2900,10 @@ async def baglanti(ws, telefon=False):
             elif tip == "ajan_listesi":
                 # tüm ajanlar (çalışan + bitmiş), son etkinliğe göre yeniden eskiye; arşivdekiler ayrı; yalnız isteyene
                 await ws.send(await ajan_listesi_json())
-            elif tip in ("ajan_adlandir", "ajan_sil", "ajan_arsiv", "ajan_kilit") and m.get("id"):
+            elif tip in ("ajan_adlandir", "ajan_sil", "ajan_arsiv", "ajan_kilit", "ajan_onay_yanit") and m.get("id"):
                 try:
                     if tip == "ajan_adlandir": ajan_kayit.adlandir(m["id"], m.get("ad", ""))
+                    elif tip == "ajan_onay_yanit": ajan_kayit.onay_yanitla(m["id"])   # onay kartı cevaplandı/kapatıldı
                     elif tip == "ajan_sil": ajan_kayit.sil(m["id"])    # kalıcı değil: kayıt arşive, çıktı Çöp Kutusu'na
                     elif tip == "ajan_kilit": ajan_kayit.kilitle(m["id"], bool(m.get("kilitli", True)))   # kilitli ajan otomatik temizlenmez
                     else: ajan_kayit.arsivle(m["id"], bool(m.get("arsiv", True)))
