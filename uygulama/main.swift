@@ -211,7 +211,8 @@ func durumRengi(_ d: String) -> NSColor {
                 return SiraOge(id: id, metin: x["metin"] as? String ?? "", kaynak: x["kaynak"] as? String ?? "")
             }
         case "kullanici":
-            mesajlar.append(Mesaj(tur: "ben", metin: o["metin"] as? String ?? ""))
+            // seçenek düğmesi cevabı (gizli: true): Paşam'a gider ama sohbette balon olmaz
+            if (o["gizli"] as? Bool) != true { mesajlar.append(Mesaj(tur: "ben", metin: o["metin"] as? String ?? "")) }
             cevapIndeks = nil; cevapOfset = 0; sonCevap = ""
         case "cevap":
             let tam = o["metin"] as? String ?? ""
