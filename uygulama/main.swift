@@ -380,37 +380,55 @@ func durumRengi(_ d: String) -> NSColor {
         if let i, let gi = acik(i) { mesajlar[i].secenek[gi].cevap = cevap }
     }
     /// tek açık soruda dokununca gider; çok soruda hepsi seçilince cevaplar "soru → cevap" biçiminde birlikte gider
+    /// son kullanıcı mesajından sonraki (aynı tur) tüm cevaplanmamış seçenek grupları: tek mesajda birlikte cevaplanır
+    func turAcik() -> [(UUID, Int)] {
+        let bas = (mesajlar.lastIndex { $0.tur == "ben" } ?? -1) + 1
+        var l: [(UUID, Int)] = []
+        for i in mesajlar.indices where i >= bas {
+            for gi in mesajlar[i].secenek.indices where mesajlar[i].secenek[gi].cevap == nil { l.append((mesajlar[i].id, gi)) }
+        }
+        return l
+    }
     func secenekSec(_ mesajId: UUID, _ gi: Int, _ cevap: String) {
-        guard let i = mesajlar.firstIndex(where: { $0.id == mesajId }) else { return }
-        let gruplar = mesajlar[i].secenek
-        let acik = gruplar.indices.filter { gruplar[$0].cevap == nil }
+        let acik = turAcik()
+        if acik.count <= 1 { secenekGonder([(mesajId, gi, cevap)]); return }
         var sec = secimler[mesajId] ?? [:]
         sec[gi] = cevap
-        if acik.count <= 1 || acik.allSatisfy({ sec[$0] != nil }) {
-            secenekGonder(mesajId, acik.count <= 1 ? [(gi, cevap)] : acik.map { ($0, sec[$0]!) })
-        } else { secimler[mesajId] = sec }
+        secimler[mesajId] = sec
+        if acik.allSatisfy({ secimler[$0.0]?[$0.1] != nil }) {
+            secenekGonder(acik.map { ($0.0, $0.1, secimler[$0.0]![$0.1]!) })
+        }
     }
-    func secenekGonder(_ mesajId: UUID, _ yanitlar: [(Int, String)]) {
-        guard let i = mesajlar.firstIndex(where: { $0.id == mesajId }), !yanitlar.isEmpty else { return }
-        let gruplar = mesajlar[i].secenek
-        let guncel = i > (mesajlar.lastIndex { $0.tur == "ben" } ?? -1)
+    func secenekGonder(_ yanitlar: [(UUID, Int, String)]) {
+        guard !yanitlar.isEmpty else { return }
+        let sonBen = mesajlar.lastIndex { $0.tur == "ben" } ?? -1
         let kisa: (String) -> String = { $0.count > 90 ? String($0.prefix(88)) + "…" : $0 }
+        func soruOf(_ y: (UUID, Int, String)) -> String {
+            guard let i = mesajlar.firstIndex(where: { $0.id == y.0 }), y.1 < mesajlar[i].secenek.count else { return "" }
+            return mesajlar[i].secenek[y.1].soru
+        }
+        var tek = false
+        if yanitlar.count == 1, let i = mesajlar.firstIndex(where: { $0.id == yanitlar[0].0 }) { tek = mesajlar[i].secenek.count == 1 && i > sonBen }
         let metin: String
-        if gruplar.count == 1 && guncel { metin = yanitlar[0].1 }
+        if tek { metin = yanitlar[0].2 }
         else {
             let satirlar = yanitlar.map { y -> String in
-                let soru = gruplar[y.0].soru
-                return (yanitlar.count > 1 ? "• " : "") + (soru.isEmpty ? "" : "\"\(kisa(soru))\" → ") + y.1
+                let soru = soruOf(y)
+                return (yanitlar.count > 1 ? "• " : "") + (soru.isEmpty ? "" : "\"\(kisa(soru))\" → ") + y.2
             }
             metin = (yanitlar.count > 1 ? "Sorularına cevaplarım:\n" : "") + satirlar.joined(separator: "\n")
         }
-        for (gi, c) in yanitlar where gi < mesajlar[i].secenek.count { mesajlar[i].secenek[gi].cevap = c }
-        secimler[mesajId] = nil
+        let govde: [[String: String]] = yanitlar.map { y in
+            let bas = mesajlar.first { $0.id == y.0 }.map { String($0.metin.prefix(80)) } ?? ""
+            return ["soru": soruOf(y), "cevap": y.2, "mesaj": bas]
+        }
+        for y in yanitlar {
+            if let i = mesajlar.firstIndex(where: { $0.id == y.0 }), y.1 < mesajlar[i].secenek.count { mesajlar[i].secenek[y.1].cevap = y.2 }
+            secimler[y.0] = nil
+        }
         let kimlik = UUID().uuidString
         benimYanitlar.insert(kimlik)
-        let bas = String(mesajlar[i].metin.prefix(80))
-        gonder(["tip": "yaz", "metin": metin, "kaynak": "mac", "secenek_kimlik": kimlik,
-                "secenek_yanit": yanitlar.map { ["soru": gruplar[$0.0].soru, "cevap": $0.1, "mesaj": bas] }])
+        gonder(["tip": "yaz", "metin": metin, "kaynak": "mac", "secenek_kimlik": kimlik, "secenek_yanit": govde])
     }
     func ajanlariYenile() { gonder(["tip": "ajan_listesi"]) }
     func ajanAdlandir(_ id: String, _ ad: String) {
@@ -1047,12 +1065,14 @@ struct SecenekGruplari: View {
     var body: some View {
         let gruplar = mesaj.secenek
         // yeni bir seçenekli mesaj geldiyse bu mesajdaki cevaplanmamış gruplar gizlenir (cevaplılar ✓ kayıt kalır)
+        let sonBen = m.mesajlar.lastIndex { $0.tur == "ben" } ?? -1
+        let eski = (m.mesajlar.firstIndex { $0.id == mesaj.id } ?? Int.max) < sonBen
         let sonSecenekli = m.mesajlar.lastIndex { !$0.secenek.isEmpty } ?? -1
-        let eski = (m.mesajlar.firstIndex { $0.id == mesaj.id } ?? Int.max) < sonSecenekli
+        let sonMu = m.mesajlar.firstIndex { $0.id == mesaj.id } == sonSecenekli
+        let tum = m.turAcik()
         let sec = m.secimler[mesaj.id] ?? [:]
-        let coklu = gruplar.count > 1
-        let acik = gruplar.indices.filter { gruplar[$0].cevap == nil }
-        let secilen = acik.filter { sec[$0] != nil }
+        let coklu = gruplar.count > 1 || (!eski && tum.count > 1)
+        let secilen = tum.filter { m.secimler[$0.0]?[$0.1] != nil }
         VStack(alignment: .leading, spacing: 6) {
             ForEach(Array(gruplar.enumerated()), id: \.offset) { gi, g in
               if !(eski && g.cevap == nil) {
@@ -1078,9 +1098,9 @@ struct SecenekGruplari: View {
                 }
               }
             }
-            if !eski && coklu && !secilen.isEmpty && secilen.count < acik.count {
-                Button { m.secenekGonder(mesaj.id, secilen.map { ($0, sec[$0]!) }) } label: {
-                    Text("Seçilenleri gönder (\(secilen.count)/\(acik.count))").font(.system(size: 11, weight: .semibold))
+            if !eski && sonMu && coklu && !secilen.isEmpty && secilen.count < tum.count {
+                Button { m.secenekGonder(secilen.map { ($0.0, $0.1, m.secimler[$0.0]![$0.1]!) }) } label: {
+                    Text("Seçilenleri gönder (\(secilen.count)/\(tum.count))").font(.system(size: 11, weight: .semibold))
                         .foregroundColor(TR.ustuneMetin)
                         .padding(.horizontal, 10).padding(.vertical, 4)
                         .background(Capsule().fill(TR.vurgu))

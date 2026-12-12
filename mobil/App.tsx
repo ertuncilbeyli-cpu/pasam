@@ -1449,49 +1449,60 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
 
   // ---- seçenekli sorular (Claude Code masaüstündeki gibi): her soru ayrı grup; tek soruda dokununca gider,
   // çok soruda her grup için seçilir, hepsi seçilince cevaplar soru → cevap biçiminde tek mesajla birlikte gider
-  const secenekGonder = (item: Mesaj, yanitlar: { gi: number; cevap: string }[]) => {
-    const gruplar = item.secenek ?? [];
+  // son kullanıcı mesajından sonraki (aynı tur) tüm cevaplanmamış seçenek grupları: tek mesajda birlikte cevaplanır
+  const turAcik = (): { id: string; gi: number }[] => {
     const sonBen = mesajlar.map((x) => x.tur).lastIndexOf('ben');
-    const guncel = mesajlar.findIndex((x) => x.id === item.id) > sonBen;   // en son cevap (araya kullanıcı mesajı girmedi)
+    const l: { id: string; gi: number }[] = [];
+    mesajlar.forEach((x, i) => { if (i > sonBen) (x.secenek ?? []).forEach((g, gi) => { if (!g.cevap) l.push({ id: x.id, gi }); }); });
+    return l;
+  };
+  const secenekGonder = (yanitlar: { id: string; gi: number; cevap: string }[]) => {
+    if (!yanitlar.length) return;
+    const sonBen = mesajlar.map((x) => x.tur).lastIndexOf('ben');
+    const bul = (id: string) => mesajlar.find((x) => x.id === id);
+    const soruOf = (y: { id: string; gi: number }) => bul(y.id)?.secenek?.[y.gi]?.soru ?? '';
+    const tekGrup = yanitlar.length === 1 && (bul(yanitlar[0].id)?.secenek?.length ?? 0) === 1
+      && mesajlar.findIndex((x) => x.id === yanitlar[0].id) > sonBen;   // en son cevap (araya kullanıcı mesajı girmedi)
     const kisa = (t: string) => (t.length > 90 ? `${t.slice(0, 88)}…` : t);
-    const metin = gruplar.length === 1 && guncel
+    const metin = tekGrup
       ? yanitlar[0].cevap
       : (yanitlar.length > 1 ? 'Sorularına cevaplarım:\n' : '') + yanitlar.map((y) => {
-        const soru = gruplar[y.gi]?.soru;
+        const soru = soruOf(y);
         return `${yanitlar.length > 1 ? '• ' : ''}${soru ? `"${kisa(soru)}" → ` : ''}${y.cevap}`;
       }).join('\n');
     const kimlik = yeniId();
     benimYanitlar.current.add(kimlik);
-    const bas = item.metin.slice(0, 80);
+    const basOf = (id: string) => (bul(id)?.metin ?? '').slice(0, 80);
+    const govde = yanitlar.map((y) => ({ soru: soruOf(y), cevap: y.cevap, mesaj: basOf(y.id) }));
     Haptics.selectionAsync();
     ses.sustur();
-    setMesajlar((m) => m.map((x) => (x.id === item.id
-      ? { ...x, secenek: x.secenek?.map((g, k) => { const y = yanitlar.find((z) => z.gi === k); return y ? { ...g, cevap: y.cevap } : g; }) } : x)));
-    setSecimler((l) => { const { [item.id]: _, ...kalan } = l; return kalan; });
+    setMesajlar((m) => m.map((x) => (yanitlar.some((y) => y.id === x.id)
+      ? { ...x, secenek: x.secenek?.map((g, k) => { const y = yanitlar.find((z) => z.id === x.id && z.gi === k); return y ? { ...g, cevap: y.cevap } : g; }) } : x)));
+    setSecimler((l) => { const k = { ...l }; yanitlar.forEach((y) => { delete k[y.id]; }); return k; });
     // giden kuyruğundan: bağlantı o an kopuksa da onay gelene kadar yeniden yollanır
-    gidenEkle('yaz', { metin, kaynak: 'telefon', secenek_kimlik: kimlik,
-      secenek_yanit: yanitlar.map((y) => ({ soru: gruplar[y.gi]?.soru ?? '', cevap: y.cevap, mesaj: bas })) }, metin);
+    gidenEkle('yaz', { metin, kaynak: 'telefon', secenek_kimlik: kimlik, secenek_yanit: govde }, metin);
   };
   const secenekSec = (item: Mesaj, gi: number, cevap: string) => {
-    const gruplar = item.secenek ?? [];
-    const acik = gruplar.map((g, k) => k).filter((k) => !gruplar[k].cevap);
-    if (acik.length <= 1) { secenekGonder(item, [{ gi, cevap }]); return; }
+    const acik = turAcik();
+    if (acik.length <= 1) { secenekGonder([{ id: item.id, gi, cevap }]); return; }
     Haptics.selectionAsync();
-    const sec = { ...(secimler[item.id] ?? {}), [gi]: cevap };
-    if (acik.every((k) => sec[k] !== undefined)) { secenekGonder(item, acik.map((k) => ({ gi: k, cevap: sec[k] }))); return; }
-    setSecimler((l) => ({ ...l, [item.id]: sec }));
+    const sec = { ...secimler, [item.id]: { ...(secimler[item.id] ?? {}), [gi]: cevap } };
+    if (acik.every((a) => sec[a.id]?.[a.gi] !== undefined)) { secenekGonder(acik.map((a) => ({ ...a, cevap: sec[a.id][a.gi] }))); return; }
+    setSecimler(sec);
   };
   const secenekGruplari = (item: Mesaj) => {
     const gruplar = item.secenek ?? [];
     if (!gruplar.length) return null;
     // yeni bir seçenekli mesaj geldiyse bu mesajdaki CEVAPLANMAMIŞ gruplar gizlenir (cevaplılar ✓ kayıt olarak kalır)
+    const sonBen = mesajlar.map((x) => x.tur).lastIndexOf('ben');
+    const eski = mesajlar.findIndex((x) => x.id === item.id) < sonBen;
     const sonSecenekli = mesajlar.reduce((r, x, i) => (x.secenek?.length ? i : r), -1);
-    const eski = mesajlar.findIndex((x) => x.id === item.id) < sonSecenekli;
+    const sonMu = mesajlar.findIndex((x) => x.id === item.id) === sonSecenekli;   // toplu gönder düğmesi yalnız bir yerde
     if (eski && !gruplar.some((g) => g.cevap)) return null;
     const sec = secimler[item.id] ?? {};
-    const coklu = gruplar.length > 1;
-    const acik = gruplar.map((g, k) => k).filter((k) => !gruplar[k].cevap);
-    const secilen = acik.filter((k) => sec[k] !== undefined);
+    const tum = turAcik();
+    const coklu = gruplar.length > 1 || (!eski && tum.length > 1);
+    const secilen = tum.filter((a) => secimler[a.id]?.[a.gi] !== undefined);
     return (
       <View style={s.secenekKutu}>
         {gruplar.map((g, gi) => (eski && !g.cevap) ? null : (
@@ -1515,10 +1526,10 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
             </View>
           </View>
         ))}
-        {!eski && coklu && secilen.length > 0 && secilen.length < acik.length && (
+        {!eski && sonMu && coklu && secilen.length > 0 && secilen.length < tum.length && (
           <Pressable style={({ pressed }) => [s.secenekGonder, pressed && { opacity: 0.6 }]} accessibilityLabel="Seçilenleri gönder"
-            onPress={() => secenekGonder(item, secilen.map((k) => ({ gi: k, cevap: sec[k] })))}>
-            <Text style={s.secenekGonderYazi}>Seçilenleri gönder ({secilen.length}/{acik.length})</Text>
+            onPress={() => secenekGonder(secilen.map((a) => ({ ...a, cevap: secimler[a.id][a.gi] })))}>
+            <Text style={s.secenekGonderYazi}>Seçilenleri gönder ({secilen.length}/{tum.length})</Text>
           </Pressable>
         )}
       </View>
