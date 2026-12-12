@@ -1484,13 +1484,17 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
   const secenekGruplari = (item: Mesaj) => {
     const gruplar = item.secenek ?? [];
     if (!gruplar.length) return null;
+    // yeni bir seçenekli mesaj geldiyse bu mesajdaki CEVAPLANMAMIŞ gruplar gizlenir (cevaplılar ✓ kayıt olarak kalır)
+    const sonSecenekli = mesajlar.reduce((r, x, i) => (x.secenek?.length ? i : r), -1);
+    const eski = mesajlar.findIndex((x) => x.id === item.id) < sonSecenekli;
+    if (eski && !gruplar.some((g) => g.cevap)) return null;
     const sec = secimler[item.id] ?? {};
     const coklu = gruplar.length > 1;
     const acik = gruplar.map((g, k) => k).filter((k) => !gruplar[k].cevap);
     const secilen = acik.filter((k) => sec[k] !== undefined);
     return (
       <View style={s.secenekKutu}>
-        {gruplar.map((g, gi) => (
+        {gruplar.map((g, gi) => (eski && !g.cevap) ? null : (
           <View key={gi} style={{ gap: 6 }}>
             {coklu && !!g.soru && (
               <Text style={[s.secenekSoru, g.cevap ? { color: T.metin3 } : null]} numberOfLines={2}>
@@ -1511,7 +1515,7 @@ function Sohbet({ adres, cikis }: { adres: string; cikis: () => void }) {
             </View>
           </View>
         ))}
-        {coklu && secilen.length > 0 && secilen.length < acik.length && (
+        {!eski && coklu && secilen.length > 0 && secilen.length < acik.length && (
           <Pressable style={({ pressed }) => [s.secenekGonder, pressed && { opacity: 0.6 }]} accessibilityLabel="Seçilenleri gönder"
             onPress={() => secenekGonder(item, secilen.map((k) => ({ gi: k, cevap: sec[k] })))}>
             <Text style={s.secenekGonderYazi}>Seçilenleri gönder ({secilen.length}/{acik.length})</Text>

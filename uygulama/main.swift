@@ -1046,12 +1046,16 @@ struct SecenekGruplari: View {
     let mesaj: Mesaj
     var body: some View {
         let gruplar = mesaj.secenek
+        // yeni bir seçenekli mesaj geldiyse bu mesajdaki cevaplanmamış gruplar gizlenir (cevaplılar ✓ kayıt kalır)
+        let sonSecenekli = m.mesajlar.lastIndex { !$0.secenek.isEmpty } ?? -1
+        let eski = (m.mesajlar.firstIndex { $0.id == mesaj.id } ?? Int.max) < sonSecenekli
         let sec = m.secimler[mesaj.id] ?? [:]
         let coklu = gruplar.count > 1
         let acik = gruplar.indices.filter { gruplar[$0].cevap == nil }
         let secilen = acik.filter { sec[$0] != nil }
         VStack(alignment: .leading, spacing: 6) {
             ForEach(Array(gruplar.enumerated()), id: \.offset) { gi, g in
+              if !(eski && g.cevap == nil) {
                 VStack(alignment: .leading, spacing: 4) {
                     if coklu && !g.soru.isEmpty {
                         Text((g.cevap != nil || sec[gi] != nil ? "✓ " : "\(gi + 1). ") + g.soru)
@@ -1072,8 +1076,9 @@ struct SecenekGruplari: View {
                         }
                     }
                 }
+              }
             }
-            if coklu && !secilen.isEmpty && secilen.count < acik.count {
+            if !eski && coklu && !secilen.isEmpty && secilen.count < acik.count {
                 Button { m.secenekGonder(mesaj.id, secilen.map { ($0, sec[$0]!) }) } label: {
                     Text("Seçilenleri gönder (\(secilen.count)/\(acik.count))").font(.system(size: 11, weight: .semibold))
                         .foregroundColor(TR.ustuneMetin)
