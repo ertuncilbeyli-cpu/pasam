@@ -2470,6 +2470,14 @@ async def ajan_haber_ver(a):
     except Exception:
         pass
     sure = int((time.time() - a.get("basla", time.time())) / 60)
+    son_satir = next((l.strip(" *.`") for l in reversed(metin.splitlines()) if l.strip()), "")
+    if son_satir.upper() in ("YENİ YOK", "YENI YOK"):   # rutin kontrol boş çıktı: tur açma, telefona mesaj gitmesin
+        try: ajan_kayit.sonuc_yaz(Path(yol).stem if yol else ajan_kayit._kimlik(a), "Yeni bir şey yok.")
+        except Exception: traceback.print_exc()
+        try: isler.ajan_bitti(a, "Yeni bir şey yok.")
+        except Exception: traceback.print_exc()
+        print(f"boş rutin bitti, sessiz geçildi: {ad}", flush=True)
+        return
     ozet = None
     if metin.strip():
         ozet = await haiku(
